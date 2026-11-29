@@ -1,0 +1,531 @@
+/*
+ * Reusable primitives as Tailwind utilities. Compose them with regular Tailwind classes:
+ *   <section className="card">…   <button className="btn btn-primary btn-sm">…
+ * Active states are driven by ARIA attributes (aria-current / aria-selected / aria-pressed)
+ * so the styling and the accessibility state can't drift apart. Single-property Tailwind
+ * classes (e.g. `text-lg`, `items-start`) override these.
+ */
+
+/* ───────────── Layout ───────────── */
+
+@utility container-page {
+  width: 100%;
+  margin-inline: auto;
+  max-width: var(--content-max);
+  padding-inline: var(--page-gutter);
+}
+
+@utility container-narrow {
+  width: 100%;
+  margin-inline: auto;
+  max-width: calc(var(--content-narrow) + 2 * var(--page-gutter));
+  padding-inline: var(--page-gutter);
+}
+
+@utility page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+@utility page-title {
+  font-size: var(--text-2xl);
+  line-height: var(--text-2xl--line-height);
+  letter-spacing: var(--text-2xl--letter-spacing);
+  font-weight: 700;
+  color: var(--fg);
+}
+
+@utility page-subtitle {
+  margin-top: 0.25rem;
+  font-size: var(--text-base);
+  line-height: var(--text-base--line-height);
+  color: var(--fg-muted);
+}
+
+@utility section-title {
+  font-size: var(--text-md);
+  line-height: var(--text-md--line-height);
+  font-weight: 700;
+  color: var(--fg);
+}
+
+/* Responsive card grid with no breakpoints: as many ≥18rem columns as fit. */
+@utility grid-cards {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+}
+
+/* Main content + side panel (itinerary + map/chat). Stacks below lg. */
+@utility split-view {
+  display: grid;
+  gap: 1.5rem;
+  align-items: start;
+
+  @media (width >= 64rem) {
+    grid-template-columns: minmax(0, 1fr) 26rem;
+  }
+
+  @media (width >= 80rem) {
+    grid-template-columns: minmax(0, 1fr) 28rem;
+  }
+}
+
+/* Big rounded panel that fades from lavender into the page. */
+@utility hero-surface {
+  border-radius: var(--radius-2xl);
+  background: linear-gradient(180deg, var(--hero-from) 0%, var(--hero-to) 88%);
+}
+
+/* ───────────── Surfaces ───────────── */
+
+@utility card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-xs);
+}
+
+@utility card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--border);
+}
+
+@utility card-body {
+  padding: 1.25rem;
+
+  @media (width >= 40rem) {
+    padding: 1.5rem;
+  }
+}
+
+@utility card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding: 0.875rem 1.25rem;
+  border-top: 1px solid var(--border);
+  background: var(--surface-muted);
+  border-bottom-left-radius: inherit;
+  border-bottom-right-radius: inherit;
+}
+
+@utility panel-muted {
+  background: var(--surface-muted);
+  border-radius: var(--radius-lg);
+}
+
+@utility divider {
+  height: 1px;
+  border: 0;
+  background: var(--border);
+}
+
+@utility stat-label {
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+
+@utility stat-value {
+  font-size: var(--text-2xl);
+  line-height: var(--text-2xl--line-height);
+  letter-spacing: var(--text-2xl--letter-spacing);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+}
+
+/* ───────────── Buttons (pills) ───────────── */
+
+@utility btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  height: 2.5rem;
+  padding-inline: 1.125rem;
+  border: 1px solid transparent;
+  border-radius: 9999px;
+  font-size: 0.875rem;
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: 0;
+  white-space: nowrap;
+  user-select: none;
+  cursor: pointer;
+  transition:
+    background-color 150ms var(--ease-out),
+    border-color 150ms var(--ease-out),
+    color 150ms var(--ease-out),
+    box-shadow 150ms var(--ease-out),
+    transform 100ms var(--ease-out);
+
+  &:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
+  &:disabled,
+  &[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+@utility btn-sm {
+  height: 2.125rem;
+  padding-inline: 0.875rem;
+  font-size: var(--text-sm);
+}
+
+@utility btn-lg {
+  height: 3rem;
+  padding-inline: 1.5rem;
+  font-size: var(--text-base);
+}
+
+/* Round icon button; combine with btn-sm / btn-lg for other sizes. */
+@utility btn-icon {
+  aspect-ratio: 1;
+  padding-inline: 0;
+}
+
+/* Lavender fill with dark text: the main call to action. */
+@utility btn-primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+
+  &:hover:not(:disabled) {
+    background: var(--accent-hover);
+  }
+}
+
+/* High-contrast ink pill (inverts in dark mode). */
+@utility btn-dark {
+  background: var(--fg);
+  color: var(--surface);
+
+  &:hover:not(:disabled) {
+    background: color-mix(in oklch, var(--fg), var(--surface) 15%);
+  }
+}
+
+@utility btn-secondary {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--fg);
+
+  &:hover:not(:disabled) {
+    border-color: var(--border-strong);
+    background: var(--surface-muted);
+  }
+}
+
+/* Soft grey fill, for round tool buttons. */
+@utility btn-soft {
+  background: var(--surface-muted);
+  color: var(--fg);
+
+  &:hover:not(:disabled) {
+    background: color-mix(in oklch, var(--surface-muted), var(--fg) 7%);
+  }
+}
+
+@utility btn-ghost {
+  background: transparent;
+  color: var(--fg-muted);
+
+  &:hover:not(:disabled) {
+    background: var(--surface-muted);
+    color: var(--fg);
+  }
+}
+
+@utility btn-danger {
+  background: var(--danger);
+  color: var(--surface);
+
+  &:hover:not(:disabled) {
+    background: color-mix(in oklch, var(--danger), var(--fg) 15%);
+  }
+}
+
+/* ───────────── Forms ───────────── */
+
+@utility label {
+  display: block;
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  font-weight: 600;
+  color: var(--fg);
+}
+
+@utility hint {
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+  color: var(--fg-subtle);
+}
+
+/* Text inputs, textareas and selects. */
+@utility input {
+  display: block;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--fg);
+  font-size: var(--text-base);
+  line-height: 1.375rem;
+  transition:
+    border-color 150ms var(--ease-out),
+    box-shadow 150ms var(--ease-out);
+
+  &::placeholder {
+    color: var(--fg-subtle);
+  }
+
+  &:hover:not(:focus):not(:disabled) {
+    border-color: color-mix(in oklch, var(--border-strong), var(--fg) 15%);
+  }
+
+  &:focus {
+    outline: none;
+    border-color: var(--accent-strong);
+    box-shadow: 0 0 0 4px color-mix(in oklch, var(--accent) 45%, transparent);
+  }
+
+  &:disabled {
+    opacity: 0.6;
+  }
+}
+
+/* Chat-style prompt box: a big rounded card that lights up while you type. */
+@utility composer {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-2xl);
+  box-shadow: var(--shadow-lg);
+  transition:
+    border-color 150ms var(--ease-out),
+    box-shadow 150ms var(--ease-out);
+
+  &:focus-within {
+    border-color: var(--border-strong);
+    box-shadow:
+      var(--shadow-lg),
+      0 0 0 4px color-mix(in oklch, var(--accent) 35%, transparent);
+  }
+}
+
+/* The borderless textarea inside a composer. 16px avoids iOS zoom on focus. */
+@utility composer-input {
+  display: block;
+  width: 100%;
+  resize: none;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font-size: var(--text-md);
+  line-height: 1.5rem;
+  field-sizing: content;
+
+  &::placeholder {
+    color: var(--fg-subtle);
+  }
+
+  &:focus,
+  &:focus-visible {
+    outline: none;
+  }
+}
+
+/* ───────────── Links ───────────── */
+
+@utility link {
+  color: var(--accent-strong);
+  font-weight: 600;
+  text-decoration-line: none;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+
+  &:hover {
+    text-decoration-line: underline;
+  }
+}
+
+@utility link-muted {
+  color: var(--fg-muted);
+  transition: color 150ms var(--ease-out);
+
+  &:hover {
+    color: var(--fg);
+  }
+}
+
+/* ───────────── Badges, chips, tabs ───────────── */
+
+@utility badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3125rem;
+  height: 1.5rem;
+  padding-inline: 0.625rem;
+  border-radius: 9999px;
+  background: var(--surface-muted);
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+  line-height: 1;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+@utility badge-accent {
+  background: var(--accent-soft);
+  color: var(--accent-soft-fg);
+}
+
+@utility badge-success {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+@utility badge-warning {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+@utility badge-danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* Pill-shaped suggestion/quick-reply chip. Active with aria-pressed="true". */
+@utility chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.25rem;
+  padding: 0.375rem 0.9375rem;
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  background: var(--surface);
+  color: var(--fg);
+  font-size: var(--text-sm);
+  line-height: 1.125rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 150ms var(--ease-out),
+    border-color 150ms var(--ease-out),
+    color 150ms var(--ease-out);
+
+  &:hover:not(:disabled) {
+    border-color: var(--border-strong);
+    background: var(--accent-soft);
+  }
+
+  &[aria-pressed="true"] {
+    background: var(--fg);
+    border-color: transparent;
+    color: var(--surface);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+/* Row of pill tabs; the selected one becomes a dark ink pill. */
+@utility segmented {
+  display: flex;
+  max-width: 100%;
+  gap: 0.375rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+@utility segmented-item {
+  display: inline-flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 150ms var(--ease-out),
+    border-color 150ms var(--ease-out),
+    color 150ms var(--ease-out);
+
+  &:hover {
+    border-color: var(--border-strong);
+    color: var(--fg);
+  }
+
+  &[aria-selected="true"],
+  &[aria-checked="true"],
+  &:has(:checked) {
+    background: var(--fg);
+    border-color: var(--fg);
+    color: var(--surface);
+  }
+
+  &:has(:focus-visible) {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+/* Sidebar / menu link. Active (aria-current="page") is a dark ink pill. */
+@utility nav-item {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  height: 2.5rem;
+  padding-inline: 0.875rem;
+  border-radius: 9999px;
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition:
+    background-color 150ms var(--ease-out),
+    color 150ms var(--ease-out);
+
+  &:hover {
+    background: var(--surface-muted);
+    color: var(--fg);
+  }
+
+  &[aria-current="page"] {
+    background: var(--fg);
+    color: var(--surface);
+  }
+}
+
+@utility skeleton {
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+  animation: var(--animate-pulse);
+}
