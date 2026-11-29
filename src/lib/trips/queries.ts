@@ -1,0 +1,200 @@
+import "server-only";
+
+import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
+
+import { db } from "@/db";
+import { activities, chatMessages, places, travelerProfiles, tripDays, trips } from "@/db/schema";
+import type { TripForPrompt } from "@/lib/ai/prompts";
+
+import {
+  type ChatMessageView,
+  EMPTY_PROFILE,
+  type ItinerarySnapshot,
+  type PlaceInfo,
+  type SnapshotDay,
+  type TravelerProfile,
+  type TripMeta,
+} from "./types";
+
+// Data access layer: every read takes the user id and checks ownership here, close to the data.
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isUuid = (value: string) => UUID.test(value);
+
+export type TripRow = typeof trips.$inferSelect;
+
+export async function listTrips(userId: string) {
+  const rows = await db
+    .select({
+      id: trips.id,
+      title: trips.title,
+      destination: trips.destination,
+      startDate: trips.startDate,
+      endDate: trips.endDate,
+      travelers: trips.travelers,
+      status: trips.status,
+    })
+    .from(trips)
+    .where(eq(trips.userId, userId))
+    .orderBy(desc(trips.startDate));
+  if (rows.length === 0) return [];
+
+  // Cover photo = the first stop (by day, then position) that has a Places photo.
+  const photos = await db
+    .select({ tripId: activities.tripId, photoName: places.photoName })
+    .from(activities)
+    .innerJoin(places, eq(activities.placeId, places.id))
+    .innerJoin(tripDays, eq(activities.dayId, tripDays.id))
+    .where(and(inArray(activities.tripId, rows.map((r) => r.id)), isNotNull(places.photoName)))
+    .orderBy(asc(tripDays.dayNumber), asc(activities.position));
+  const coverByTrip = new Map<string, string>();
+  for (const photo of photos) {
+    if (photo.photoName && !coverByTrip.has(photo.tripId)) coverByTrip.set(photo.tripId, photo.photoName);
+  }
+
+  return rows.map((row) => ({ ...row, coverPhoto: coverByTrip.get(row.id) ?? null }));
+}
+
+export type TripListItem = Awaited<ReturnType<typeof listTrips>>[number];
+
+export async function getOwnedTrip(tripId: string, userId: string): Promise<TripRow | null> {
+  if (!isUuid(tripId)) return null;
+  const [row] = await db
+    .select()
+    .from(trips)
+    .where(and(eq(trips.id, tripId), eq(trips.userId, userId)))
+    .limit(1);
+  return row ?? null;
+}
+
+/** Rebuilds the editable snapshot from rows. Callers must already have checked ownership. */
+export async function loadSnapshot(trip: Pick<TripRow, "id" | "summary">): Promise<ItinerarySnapshot> {
+  const [dayRows, activityRows] = await Promise.all([
+    db.select().from(tripDays).where(eq(tripDays.tripId, trip.id)).orderBy(asc(tripDays.dayNumber)),
+    db.select().from(activities).where(eq(activities.tripId, trip.id)).orderBy(asc(activities.position)),
+  ]);
+
+  const days: SnapshotDay[] = dayRows.map((d) => ({
+    dayNumber: d.dayNumber,
+    date: d.date,
+    title: d.title,
+    summary: d.summary,
+    activities: [],
+  }));
+  const byDayId = new Map(dayRows.map((d, i) => [d.id, days[i]]));
+  for (const a of activityRows) {
+    byDayId.get(a.dayId)?.activities.push({
+      id: a.id,
+      startTime: a.startTime,
+      endTime: a.endTime,
+      title: a.title,
+      category: a.category,
+      description: a.description,
+      tips: a.tips,
+      costEstimate: a.costEstimate,
+      placeQuery: a.placeQuery,
+      placeId: a.placeId,
+      calendarEventId: a.calendarEventId,
+    });
+  }
+  return { summary: trip.summary, days };
+}
+
+async function loadPlaces(snapshot: ItinerarySnapshot): Promise<Record<string, PlaceInfo>> {
+  const ids = [
+    ...new Set(snapshot.days.flatMap((d) => d.activities.map((a) => a.placeId)).filter((id) => id !== null)),
+  ];
+  if (ids.length === 0) return {};
+  const rows = await db.select().from(places).where(inArray(places.id, ids));
+  return Object.fromEntries(
+    rows.map((p) => [
+      p.id,
+      {
+        id: p.id,
+        name: p.name,
+        address: p.address,
+        lat: p.lat,
+        lng: p.lng,
+        photoName: p.photoName,
+        googleMapsUri: p.googleMapsUri,
+        rating: p.rating,
+        openingHours: p.openingHours,
+      },
+    ]),
+  );
+}
+
+async function loadChat(tripId: string): Promise<ChatMessageView[]> {
+  const rows = await db
+    .select()
+    .from(chatMessages)
+    .where(eq(chatMessages.tripId, tripId))
+    .orderBy(asc(chatMessages.createdAt));
+
+  // Only the most recent change can be undone (undo restores the snapshot taken before it).
+  const lastChange = rows.findLast((m) => m.role === "assistant" && m.changeCount > 0);
+  return rows.map((m) => ({
+    id: m.id,
+    role: m.role,
+    content: m.content,
+    changeCount: m.changeCount,
+    undone: m.undone,
+    canUndo: m.id === lastChange?.id && !m.undone && m.versionId !== null,
+    createdAt: m.createdAt.toISOString(),
+  }));
+}
+
+/** Recent turns as plain text, for Claude's conversation context. */
+export async function loadChatHistory(tripId: string, limit = 20) {
+  const rows = await db
+    .select({ role: chatMessages.role, content: chatMessages.content })
+    .from(chatMessages)
+    .where(eq(chatMessages.tripId, tripId))
+    .orderBy(desc(chatMessages.createdAt))
+    .limit(limit);
+  return rows.reverse();
+}
+
+export async function getProfile(userId: string): Promise<TravelerProfile> {
+  const [row] = await db
+    .select({ preferences: travelerProfiles.preferences })
+    .from(travelerProfiles)
+    .where(eq(travelerProfiles.userId, userId))
+    .limit(1);
+  return { ...EMPTY_PROFILE, ...row?.preferences };
+}
+
+export function toTripMeta(row: TripRow): TripMeta {
+  return {
+    id: row.id,
+    title: row.title,
+    destination: row.destination,
+    startDate: row.startDate,
+    endDate: row.endDate,
+    travelers: row.travelers,
+    budget: row.budget,
+    status: row.status,
+    centerLat: row.centerLat,
+    centerLng: row.centerLng,
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export function toPromptTrip(row: TripRow): TripForPrompt {
+  return {
+    destination: row.destination,
+    startDate: row.startDate,
+    endDate: row.endDate,
+    travelers: row.travelers,
+    budget: row.budget,
+    brief: row.brief,
+  };
+}
+
+export async function getTripWorkspace(tripId: string, userId: string) {
+  const trip = await getOwnedTrip(tripId, userId);
+  if (!trip) return null;
+  const [snapshot, messages] = await Promise.all([loadSnapshot(trip), loadChat(trip.id)]);
+  const placesById = await loadPlaces(snapshot);
+  return { trip: toTripMeta(trip), statusMessage: trip.statusMessage, snapshot, places: placesById, messages };
+}

@@ -1,0 +1,119 @@
+// Shared types for server and client code. Keep this file free of server-only imports.
+
+export const ACTIVITY_CATEGORIES = [
+  "sight",
+  "food",
+  "activity",
+  "shopping",
+  "nightlife",
+  "transport",
+  "lodging",
+  "rest",
+  "other",
+] as const;
+export type ActivityCategory = (typeof ACTIVITY_CATEGORIES)[number];
+
+export const TRIP_STATUSES = ["draft", "generating", "ready", "failed"] as const;
+export type TripStatus = (typeof TRIP_STATUSES)[number];
+
+/** Free-text parts of the "new trip" form. Structured fields live on the trips row. */
+export type TripBrief = {
+  interests: string;
+  mustDo: string;
+  avoid: string;
+  lodgingArea: string;
+  notes: string;
+};
+
+export const PACES = ["relaxed", "balanced", "packed"] as const;
+export type Pace = (typeof PACES)[number];
+
+export type TravelerProfile = {
+  pace: Pace;
+  dayStart: string;
+  dayEnd: string;
+  dailyBudget: string;
+  interests: string;
+  food: string;
+  transport: string;
+  homeAirport: string;
+  avoid: string;
+  notes: string;
+};
+
+export const EMPTY_PROFILE: TravelerProfile = {
+  pace: "balanced",
+  dayStart: "09:00",
+  dayEnd: "21:00",
+  dailyBudget: "",
+  interests: "",
+  food: "",
+  transport: "",
+  homeAirport: "",
+  avoid: "",
+  notes: "",
+};
+
+export type SnapshotActivity = {
+  id: string;
+  startTime: string | null;
+  endTime: string | null;
+  title: string;
+  category: ActivityCategory;
+  description: string | null;
+  tips: string | null;
+  costEstimate: string | null;
+  placeQuery: string | null;
+  placeId: string | null;
+  calendarEventId: string | null;
+};
+
+export type SnapshotDay = {
+  dayNumber: number;
+  date: string; // YYYY-MM-DD
+  title: string;
+  summary: string | null;
+  activities: SnapshotActivity[];
+};
+
+/** The whole editable itinerary. Persisted as rows; also stored as JSON for undo. */
+export type ItinerarySnapshot = {
+  summary: string | null;
+  days: SnapshotDay[];
+};
+
+export type PlaceInfo = {
+  id: string;
+  name: string;
+  address: string | null;
+  lat: number;
+  lng: number;
+  photoName: string | null;
+  googleMapsUri: string | null;
+  rating: number | null;
+  openingHours: string[];
+};
+
+export type TripMeta = {
+  id: string;
+  title: string;
+  destination: string;
+  startDate: string;
+  endDate: string;
+  travelers: number;
+  budget: string | null;
+  status: TripStatus;
+  centerLat: number | null;
+  centerLng: number | null;
+  updatedAt: string; // ISO
+};
+
+export type ChatMessageView = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  changeCount: number;
+  canUndo: boolean;
+  undone: boolean;
+  createdAt: string; // ISO
+};
