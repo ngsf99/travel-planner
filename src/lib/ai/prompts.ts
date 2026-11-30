@@ -99,6 +99,25 @@ export function buildTransitMessage(legs: TransitLegInput[]): string {
   return `<legs>\n${body}\n</legs>`;
 }
 
+export const COST_SYSTEM = `You read the short cost notes on a travel itinerary's stops and turn them into numbers for a budget.
+
+Rules:
+- A range like "800-1,500" gives min 800 and max 1500. A single amount gives the same min and max. Ignore "~", "about" and similar.
+- Return ISO 4217 currency codes. Use the destination for symbols that are ambiguous: ¥ is JPY in Japan but CNY in China, $ is USD in the US but AUD in Australia.
+- per is "person" for a price each traveler pays ("pp", "each", "per ticket", "per poncha"), and "group" for one amount the whole party shares (a taxi, car hire, a bottle, "for 2 people", "per room").
+- Split a note with several charges into parts: "€3 pp trail fee + ~€40-50 taxi" is a €3 person part and a €40-50 group part.
+- Prices per day or per hour count once, for the time this stop covers.
+- free is true for "Free", "Free entry" and the like. A note with no amount ("Varies", "Donation") has free false and no parts.
+- Return exactly one entry for every id.`;
+
+export function buildCostMessage(destination: string, texts: { id: string; text: string }[]): string {
+  return `Destination: ${destination}
+
+<costs>
+${texts.map((t) => `${t.id}: ${t.text}`).join("\n")}
+</costs>`;
+}
+
 export type ClothingInput = {
   trip: TripForPrompt;
   avgHighC: number;

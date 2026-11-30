@@ -106,6 +106,29 @@ export const TransitEstimateOutput = z.object({
 });
 export type TransitEstimateOutput = z.infer<typeof TransitEstimateOutput>;
 
+/** Stops' cost texts read into numbers for the budget. */
+export const CostParseOutput = z.object({
+  costs: z.array(
+    z.object({
+      id: z.string().describe('The id from the input, e.g. "c4"'),
+      free: z.boolean().describe("true when it costs nothing"),
+      parts: z
+        .array(
+          z.object({
+            min: z.number(),
+            max: z.number(),
+            currency: z.string().describe("ISO 4217 code, e.g. JPY, EUR"),
+            per: z
+              .enum(["person", "group"])
+              .describe('"person" for a price each traveler pays; "group" for one amount the whole party shares'),
+          }),
+        )
+        .describe("One entry per separate charge; empty if free or no amount is given"),
+    }),
+  ),
+});
+export type CostParseOutput = z.infer<typeof CostParseOutput>;
+
 const nullableText = (what: string) => z.string().nullable().describe(`${what}; null to leave unchanged`);
 
 export const EditOperation = z.discriminatedUnion("op", [
