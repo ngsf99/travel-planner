@@ -25,7 +25,9 @@ import {
 import { Fragment, useEffect, useRef } from "react";
 
 import { normalizeTime } from "@/lib/dates";
+import { formatMoneyRange } from "@/lib/money";
 import type {
+  Money,
   PlaceInfo,
   SnapshotActivity,
   SnapshotDay,
@@ -48,11 +50,23 @@ type Props = {
   travelStatus: string | null;
   /** Japan: Google's API has no train or bus routes there (transit is Claude's estimate). */
   noTransitData: boolean;
+  /** Estimated cost of the day's stops per person, when the plan's costs have been read. */
+  dayCost?: { currency: string; perPerson?: Money };
   focusId: string | null;
   onFocus: (id: string) => void;
 };
 
-export function DayTimeline({ day, places, numbers, travel, travelStatus, noTransitData, focusId, onFocus }: Props) {
+export function DayTimeline({
+  day,
+  places,
+  numbers,
+  travel,
+  travelStatus,
+  noTransitData,
+  dayCost,
+  focusId,
+  onFocus,
+}: Props) {
   const count = day.activities.length;
   const byId = new Map(day.activities.map((a) => [a.id, a]));
   return (
@@ -69,9 +83,16 @@ export function DayTimeline({ day, places, numbers, travel, travelStatus, noTran
             travelStatus && <p className="mt-1.5 text-xs text-warning">{travelStatus}</p>
           )}
         </div>
-        <span className="badge shrink-0 tabular-nums">
-          {count} stop{count === 1 ? "" : "s"}
-        </span>
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <span className="badge tabular-nums">
+            {count} stop{count === 1 ? "" : "s"}
+          </span>
+          {dayCost?.perPerson && dayCost.perPerson.max > 0 && (
+            <span className="text-xs text-fg-subtle tabular-nums" title="Estimated cost of today's stops per person">
+              ≈ {formatMoneyRange(dayCost.perPerson, dayCost.currency)} pp
+            </span>
+          )}
+        </div>
       </div>
 
       {count === 0 ? (
