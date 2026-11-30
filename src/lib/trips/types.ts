@@ -109,6 +109,54 @@ export type TripWeather = {
   clothing: { summary: string; wear: string[]; tips: string[] };
 };
 
+export const TRAVEL_MODES = ["walk", "transit", "drive"] as const;
+export type TravelMode = (typeof TRAVEL_MODES)[number];
+
+export type TransitVehicle = "bus" | "train" | "subway" | "tram" | "ferry" | "other";
+
+/** One part of a public-transport route, like Google Maps shows it: walk, ride, walk… */
+export type TransitStep =
+  | { kind: "walk"; minutes: number; meters: number }
+  | {
+      kind: "ride";
+      vehicle: TransitVehicle;
+      /** Short label for the line chip, e.g. "14", "U2", "Blue". */
+      line: string;
+      /** Full line name, e.g. "Russell Square - Putney Heath". */
+      lineName: string;
+      /** The line's own colours (#rrggbb), when the operator publishes them. */
+      color: string | null;
+      textColor: string | null;
+      /** Direction shown on the vehicle. */
+      headsign: string | null;
+      from: string;
+      to: string;
+      stops: number | null;
+      minutes: number;
+    };
+
+export type TravelOption = {
+  mode: TravelMode;
+  minutes: number;
+  meters: number;
+  /**
+   * Public-transport routes only: the steps, how many times you change, and whether it's Claude's
+   * estimate (Japan, where Google's Routes API has no transit data) rather than Google's route.
+   */
+  transit?: { transfers: number; steps: TransitStep[]; estimated: boolean };
+};
+
+/** Getting from one stop to the next. Keyed by the arriving activity's id. */
+export type TravelLeg = {
+  fromActivityId: string;
+  /** What to show, in order: just the walk when it's short, otherwise transit and/or driving. */
+  options: TravelOption[];
+  /** Quickest of every mode that has a route, for spotting gaps that are too short. Null if none. */
+  fastestMinutes: number | null;
+  /** The route line to draw on the map (the first option's), as an encoded polyline. */
+  polyline: string | null;
+};
+
 export type TripMeta = {
   id: string;
   title: string;

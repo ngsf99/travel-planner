@@ -15,6 +15,34 @@
       "when": 1796041446499,
       "tag": "0001_trip_weather",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796044559491,
+      "tag": "0002_travel_legs",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796045194163,
+      "tag": "0003_transit_steps",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796046232551,
+      "tag": "0004_travel_leg_source",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796047715701,
+      "tag": "0005_drop_travel_leg_source",
+      "breakpoints": true
     }
   ]
 }
