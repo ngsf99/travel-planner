@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 
 import { formatDay } from "@/lib/dates";
-import { fillCostEstimates, fillTravelTimes } from "@/lib/trips/actions";
+import { fillCostEstimates, fillTravelTimes, fillTripExtras } from "@/lib/trips/actions";
 import type {
   BudgetSummary,
   ChatMessageView,
@@ -37,6 +37,7 @@ type Props = {
 
 const TRAVEL_OFFLINE = "Couldn't get travel times. Check your connection and reload.";
 const COSTS_OFFLINE = "Couldn't read the costs in your plan. Check your connection and reload.";
+const EXTRAS_OFFLINE = "Couldn't estimate getting there, the stay and daily costs. Check your connection and reload.";
 
 export function TripWorkspace({
   trip,
@@ -54,6 +55,7 @@ export function TripWorkspace({
   const [focusId, setFocusId] = useState<string | null>(null);
   const travelStatus = useBackgroundFill(trip, travelMissing, fillTravelTimes, TRAVEL_OFFLINE);
   const budgetStatus = useBackgroundFill(trip, budget.pending, fillCostEstimates, COSTS_OFFLINE);
+  const extrasStatus = useBackgroundFill(trip, budget.extrasPending ? 1 : 0, fillTripExtras, EXTRAS_OFFLINE);
 
   const day = snapshot.days.find((d) => d.dayNumber === selectedDay) ?? snapshot.days[0];
 
@@ -97,7 +99,13 @@ export function TripWorkspace({
     <div className="split-view mt-6">
       <section aria-label="Itinerary" className="min-w-0 space-y-4">
         <WeatherCard tripId={trip.id} initial={trip.weather} />
-        <BudgetCard tripId={trip.id} budget={budget} status={budgetStatus} homeCurrency={homeCurrency} />
+        <BudgetCard
+          tripId={trip.id}
+          budget={budget}
+          status={budgetStatus}
+          extrasStatus={extrasStatus}
+          homeCurrency={homeCurrency}
+        />
 
         <div role="tablist" aria-label="Days" className="segmented">
           {snapshot.days.map((d) => (
@@ -119,6 +127,7 @@ export function TripWorkspace({
         </div>
 
         <DayTimeline
+          tripId={trip.id}
           day={day}
           places={places}
           numbers={numbers}
@@ -126,7 +135,7 @@ export function TripWorkspace({
           travelStatus={travelStatus}
           noTransitData={noTransitData}
           dayCost={
-            budget.currency && budget.priced > 0
+            budget.currency
               ? { currency: budget.currency, perPerson: budget.byDay.find((d) => d.dayNumber === day.dayNumber)?.perPerson }
               : undefined
           }

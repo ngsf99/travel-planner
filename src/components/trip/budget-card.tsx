@@ -1,23 +1,69 @@
 "use client";
 
-import { ChevronDown, LoaderCircle, Wallet } from "lucide-react";
+import {
+  BedDouble,
+  CarTaxiFront,
+  ChevronDown,
+  LifeBuoy,
+  LoaderCircle,
+  type LucideIcon,
+  Plane,
+  Plus,
+  Receipt,
+  Ticket,
+  TramFront,
+  UtensilsCrossed,
+  Wallet,
+} from "lucide-react";
+import Link from "next/link";
 import { useState, useTransition } from "react";
 
-import { formatMoney, formatMoneyRange } from "@/lib/money";
-import { setTripBudget } from "@/lib/trips/actions";
-import { type BudgetSummary, CURRENCIES, type Money } from "@/lib/trips/types";
+import { formatMoney, formatMoneyExact, formatMoneyRange } from "@/lib/money";
+import { setTripBudget, updateTripCosts } from "@/lib/trips/actions";
+import {
+  type BudgetSummary,
+  type CostBasis,
+  type CostUnit,
+  CURRENCIES,
+  type ExtraKind,
+  type ExtraLine,
+  type Money,
+} from "@/lib/trips/types";
 
 import { CATEGORY } from "./category";
 
 type Props = {
   tripId: string;
   budget: BudgetSummary;
-  /** "loading" while the plan's costs are being read, an error message, or null. */
+  /** "loading" while the stops' cost notes are being read, an error message, or null. */
   status: string | null;
+  /** The same for the trip-cost estimates (getting there, stay, meals...). */
+  extrasStatus: string | null;
   homeCurrency: string;
 };
 
 type Standing = { label: string; tone: string; bar: string };
+
+const KIND_ICON: Record<ExtraKind, LucideIcon> = {
+  getting_there: Plane,
+  stay: BedDouble,
+  transfers: CarTaxiFront,
+  getting_around: TramFront,
+  meals: UtensilsCrossed,
+  custom: Receipt,
+};
+
+/** What a typed amount usually covers, per kind of cost. */
+const DEFAULT_BASIS: Record<ExtraKind, Pick<CostBasis, "per" | "unit">> = {
+  getting_there: { per: "person", unit: "trip" },
+  stay: { per: "group", unit: "night" },
+  transfers: { per: "group", unit: "trip" },
+  getting_around: { per: "group", unit: "trip" },
+  meals: { per: "person", unit: "day" },
+  custom: { per: "group", unit: "trip" },
+};
+
+const BUFFERS = [0, 5, 10, 15, 20];
 
 /** Where the plan's estimated total sits against the traveler's budget. */
 function standing(total: Money, target: number | null): Standing | null {
@@ -27,23 +73,32 @@ function standing(total: Money, target: number | null): Standing | null {
   return { label: "Over budget", tone: "badge-danger", bar: "bg-danger" };
 }
 
+/** "≈ ¥2,500–4,000 per person a day", "¥30,000 a night for everyone", "€90 for everyone". */
+function describeBasis(basis: CostBasis, approx: boolean, travelers: number): string {
+  const value = approx ? `≈ ${formatMoneyRange(basis.amount, basis.currency)}` : formatMoneyExact(basis.amount.max, basis.currency);
+  const when = basis.unit === "day" ? " a day" : basis.unit === "night" ? " a night" : "";
+  if (basis.per === "person") return `${value} per person${when}`;
+  return `${value}${when}${travelers > 1 ? " for everyone" : ""}`;
+}
+
 /**
- * Estimated spend for the stops in the plan: per person, for the group, in the traveler's home
- * currency, per day and by category, against an optional budget for the trip.
+ * The estimated cost of the whole trip: the stops in the plan plus getting there, the stay,
+ * transfers, getting around, meals, the traveler's own items and a buffer. Shown per person, for
+ * the group, in the home currency, per day, against an optional budget for the trip.
  */
-export function BudgetCard({ tripId, budget, status, homeCurrency }: Props) {
+export function BudgetCard({ tripId, budget, status, extrasStatus, homeCurrency }: Props) {
   const { currency } = budget;
+  const loading = status === "loading" || extrasStatus === "loading";
 
   if (!currency) {
+    const error = [status, extrasStatus].find((s) => s && s !== "loading");
     return (
       <section className="card flex items-center gap-3.5 px-4 py-3.5 sm:px-5" aria-live="polite">
-        <Tile>
-          {status === "loading" ? <LoaderCircle className="size-5 animate-spin" aria-hidden /> : <Wallet className="size-5" aria-hidden />}
-        </Tile>
+        <Tile>{loading ? <LoaderCircle className="size-5 animate-spin" aria-hidden /> : <Wallet className="size-5" aria-hidden />}</Tile>
         <p className="min-w-0 flex-1 text-fg-muted">
-          {status === "loading"
-            ? "Adding up the costs in your plan…"
-            : (status ?? "No prices in this plan yet. Ask the trip assistant to add cost estimates.")}
+          {loading
+            ? "Adding up what your trip will cost…"
+            : (error ?? "No prices in this plan yet. Ask the trip assistant to add cost estimates.")}
         </p>
       </section>
     );
@@ -54,22 +109,25 @@ export function BudgetCard({ tripId, budget, status, homeCurrency }: Props) {
   const home = budget.home;
   const inHome = (money: Money) =>
     home ? formatMoneyRange({ min: money.min * home.rate, max: money.max * home.rate }, home.currency) : null;
+  const wholeTrip = budget.extras.length > 0;
 
   return (
     <section className="card overflow-hidden" aria-label="Estimated budget">
       <div className="flex items-center gap-3.5 px-4 py-3.5 sm:px-5">
-        <Tile>
-          <Wallet className="size-5" aria-hidden />
-        </Tile>
+        <Tile>{loading ? <LoaderCircle className="size-5 animate-spin" aria-hidden /> : <Wallet className="size-5" aria-hidden />}</Tile>
         <div className="min-w-0 flex-1">
           <p className="flex flex-wrap items-baseline gap-x-2">
             <span className="text-xl font-bold tabular-nums">≈ {formatMoneyRange(budget.perPerson, currency)}</span>
             <span className="text-sm text-fg-muted">per person</span>
           </p>
-          <p className="mt-0.5 text-xs text-fg-subtle tabular-nums">
+          <p className="mt-0.5 text-xs text-fg-subtle tabular-nums" aria-live="polite">
             {budget.travelers > 1 && `${formatMoneyRange(budget.total, currency)} for ${budget.travelers} · `}
             {home && `≈ ${inHome(budget.perPerson)} per person · `}
-            stops in your plan
+            {extrasStatus === "loading"
+              ? "estimating getting there, stay and meals…"
+              : wholeTrip
+                ? "whole trip"
+                : "stops in your plan"}
           </p>
         </div>
         {verdict && <span className={`badge shrink-0 ${verdict.tone}`}>{verdict.label}</span>}
@@ -98,6 +156,13 @@ export function BudgetCard({ tripId, budget, status, homeCurrency }: Props) {
             </p>
           )}
 
+          <Breakdown
+            tripId={tripId}
+            budget={budget}
+            currency={currency}
+            extrasLoading={extrasStatus === "loading"}
+          />
+
           <div className="grid gap-5 sm:grid-cols-2">
             <div>
               <h3 className="stat-label">Per person, by day</h3>
@@ -109,24 +174,30 @@ export function BudgetCard({ tripId, budget, status, homeCurrency }: Props) {
                   </li>
                 ))}
               </ul>
+              <p className="mt-1.5 text-xs text-fg-subtle">Stops, meals and getting around.</p>
             </div>
-            <div>
-              <h3 className="stat-label">Group total, by type</h3>
-              <ul className="mt-2 space-y-1.5">
-                {budget.byCategory.map(({ category, total }) => {
-                  const meta = CATEGORY[category];
-                  const Icon = meta.icon;
-                  return (
-                    <li key={category} className="flex items-center justify-between gap-3 tabular-nums">
-                      <span className="flex items-center gap-1.5 text-fg-muted">
-                        <Icon className="size-3.5" aria-hidden /> {meta.label}
-                      </span>
-                      <span>{formatMoneyRange(total, currency)}</span>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
+            {budget.byCategory.length > 0 && (
+              <div>
+                <h3 className="stat-label">Stops by type</h3>
+                <ul className="mt-2 space-y-1.5">
+                  {budget.byCategory.map(({ category, total }) => {
+                    const meta = CATEGORY[category];
+                    const Icon = meta.icon;
+                    return (
+                      <li key={category} className="flex items-center justify-between gap-3 tabular-nums">
+                        <span className="flex items-center gap-1.5 text-fg-muted">
+                          <Icon className="size-3.5" aria-hidden /> {meta.label}
+                        </span>
+                        <span>{formatMoneyRange(total, currency)}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <p className="mt-1.5 text-xs text-fg-subtle">
+                  {budget.travelers === 1 ? "For you." : budget.travelers === 2 ? "For both of you." : `For all ${budget.travelers}.`}
+                </p>
+              </div>
+            )}
           </div>
 
           <BudgetForm
@@ -138,12 +209,21 @@ export function BudgetCard({ tripId, budget, status, homeCurrency }: Props) {
           />
 
           <p className="hint">
-            Adds up the cost of each stop in your plan ({budget.priced} priced, {budget.free} free
-            {budget.unpriced > 0 && `, ${budget.unpriced} without a usable price`}). Hotels, flights and getting between
-            stops aren&apos;t included.
+            Stops: {budget.priced} priced, {budget.free} free
+            {budget.unpriced > 0 && `, ${budget.unpriced} without a usable price`}. Trip costs are typical prices
+            estimated by Claude, not quotes: replace them with what you actually pay. Getting there starts from the home
+            airport in your profile.
             {budget.ratesDate && ` Exchange rates from the European Central Bank, ${budget.ratesDate}.`}
           </p>
-          {status && status !== "loading" && <p className="text-xs text-warning">{status}</p>}
+          {[status, extrasStatus].map(
+            (message, i) =>
+              message &&
+              message !== "loading" && (
+                <p key={i} className="text-xs text-warning">
+                  {message}
+                </p>
+              ),
+          )}
         </div>
       </details>
     </section>
@@ -155,6 +235,375 @@ function Tile({ children }: { children: React.ReactNode }) {
     <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent-strong">
       {children}
     </span>
+  );
+}
+
+/** Every part of the total, one row each, with the traveler's edits inline. */
+function Breakdown({
+  tripId,
+  budget,
+  currency,
+  extrasLoading,
+}: {
+  tripId: string;
+  budget: BudgetSummary;
+  currency: string;
+  extrasLoading: boolean;
+}) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, startSaving] = useTransition();
+  const [bufferChoice, setBufferChoice] = useState<number | null>(null);
+  const travelers = budget.travelers;
+
+  function save(change: unknown, after?: () => void) {
+    setError(null);
+    startSaving(async () => {
+      const result = await updateTripCosts(tripId, change);
+      if (result.error) setError(result.error);
+      else after?.();
+    });
+  }
+
+  const bufferPercent = saving && bufferChoice !== null ? bufferChoice : budget.buffer.percent;
+
+  return (
+    <div>
+      <h3 className="stat-label">What&apos;s in it</h3>
+      <ul className="mt-2 divide-y rounded-lg border">
+        <Row icon={Ticket} label="Stops in your plan" amount={formatMoneyRange(budget.stops, currency)}>
+          <p className="text-xs text-fg-subtle">
+            Tickets, food and fees from your itinerary. Edit a stop&apos;s price in the day plan below.
+          </p>
+        </Row>
+
+        {budget.extras.length === 0 && extrasLoading && (
+          <li className="flex items-center gap-3 px-3 py-3 text-fg-muted">
+            <LoaderCircle className="size-4 animate-spin" aria-hidden />
+            Estimating getting there, your stay, getting around and meals…
+          </li>
+        )}
+
+        {budget.extras.map((line) =>
+          editing === line.id ? (
+            <li key={line.id} className="px-3 py-3">
+              <CostEditor
+                title={line.label}
+                custom={line.kind === "custom"}
+                initialLabel={line.label}
+                initial={line.source === "you" ? line.basis : null}
+                fallback={line.estimate?.basis ?? null}
+                kind={line.kind}
+                currency={currency}
+                saving={saving}
+                onCancel={() => setEditing(null)}
+                onSave={(label, basis) =>
+                  save(
+                    line.kind === "custom"
+                      ? { type: "item", id: line.id, label, basis }
+                      : { type: "override", id: line.id, basis },
+                    () => setEditing(null),
+                  )
+                }
+              />
+            </li>
+          ) : (
+            <ExtraRow
+              key={line.id}
+              line={line}
+              travelers={travelers}
+              currency={currency}
+              disabled={saving}
+              onEdit={() => setEditing(line.id)}
+              onExclude={() => save({ type: "override", id: line.id, basis: null })}
+              onReset={() => save({ type: "reset", id: line.id })}
+              onRemove={() => save({ type: "remove_item", id: line.id })}
+            />
+          ),
+        )}
+
+        {editing === "new" && (
+          <li className="px-3 py-3">
+            <CostEditor
+              title="Add your own cost"
+              custom
+              initialLabel=""
+              initial={null}
+              fallback={null}
+              kind="custom"
+              currency={currency}
+              saving={saving}
+              onCancel={() => setEditing(null)}
+              onSave={(label, basis) => save({ type: "item", id: null, label, basis }, () => setEditing(null))}
+            />
+          </li>
+        )}
+
+        <Row
+          icon={LifeBuoy}
+          label="Buffer for surprises"
+          amount={bufferPercent > 0 ? formatMoneyRange(budget.buffer.total, currency) : "None"}
+        >
+          <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Buffer percent">
+            {BUFFERS.map((percent) => (
+              <button
+                key={percent}
+                type="button"
+                className="chip h-7 px-2.5 text-xs tabular-nums"
+                aria-pressed={bufferPercent === percent}
+                disabled={saving}
+                onClick={() => {
+                  setBufferChoice(percent);
+                  save({ type: "buffer", percent });
+                }}
+              >
+                {percent === 0 ? "None" : `${percent}%`}
+              </button>
+            ))}
+          </div>
+        </Row>
+
+        <li className="flex items-baseline justify-between gap-3 bg-surface-muted/60 px-3 py-3">
+          <span className="font-semibold">Total{travelers > 1 ? ` for ${travelers}` : ""}</span>
+          <span className="text-right tabular-nums">
+            <span className="font-semibold">≈ {formatMoneyRange(budget.total, currency)}</span>
+            {travelers > 1 && (
+              <span className="block text-xs text-fg-muted">≈ {formatMoneyRange(budget.perPerson, currency)} per person</span>
+            )}
+          </span>
+        </li>
+      </ul>
+
+      {editing !== "new" && (
+        <button type="button" className="btn btn-ghost btn-sm mt-2" onClick={() => setEditing("new")}>
+          <Plus className="size-4" aria-hidden /> Add your own cost
+        </button>
+      )}
+      {error && (
+        <p role="alert" className="mt-1 text-xs text-danger">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Row({
+  icon: Icon,
+  label,
+  amount,
+  muted = false,
+  tag,
+  children,
+}: {
+  icon: LucideIcon;
+  label: string;
+  amount: string;
+  muted?: boolean;
+  tag?: React.ReactNode;
+  children?: React.ReactNode;
+}) {
+  return (
+    <li className="flex gap-3 px-3 py-3">
+      <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-surface-muted text-fg-muted">
+        <Icon className="size-4" aria-hidden />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline justify-between gap-3">
+          <span className={`flex min-w-0 flex-wrap items-center gap-1.5 ${muted ? "text-fg-muted" : "font-medium"}`}>
+            {label}
+            {tag}
+          </span>
+          <span className={`shrink-0 tabular-nums ${muted ? "text-fg-subtle" : ""}`}>{amount}</span>
+        </div>
+        {children}
+      </div>
+    </li>
+  );
+}
+
+function ExtraRow({
+  line,
+  travelers,
+  currency,
+  disabled,
+  onEdit,
+  onExclude,
+  onReset,
+  onRemove,
+}: {
+  line: ExtraLine;
+  travelers: number;
+  currency: string;
+  disabled: boolean;
+  onEdit: () => void;
+  onExclude: () => void;
+  onReset: () => void;
+  onRemove: () => void;
+}) {
+  const estimated = line.source === "estimate";
+  const counted = !line.off && line.basis !== null;
+  const tag = line.off ? (
+    <span className="badge h-5 text-[0.6875rem]">not counted</span>
+  ) : estimated ? (
+    line.basis && <span className="badge h-5 text-[0.6875rem]">estimate</span>
+  ) : (
+    <span className="badge badge-accent h-5 text-[0.6875rem]">yours</span>
+  );
+  const amount = line.total ? (estimated ? `≈ ${formatMoneyRange(line.total, currency)}` : formatMoneyRange(line.total, currency)) : "—";
+  const perDay = estimated && (line.estimate?.days?.length ?? 0) > 1;
+  const needsHome = line.kind === "getting_there" && estimated && !line.basis;
+
+  return (
+    <Row icon={KIND_ICON[line.kind]} label={line.label} amount={amount} muted={!counted} tag={tag}>
+      {counted && line.basis && (
+        <p className="text-xs text-fg-muted tabular-nums">
+          {describeBasis(line.basis, estimated, travelers)}
+          {perDay && " on average"}
+        </p>
+      )}
+      {line.note && (estimated || line.off) && <p className="mt-0.5 text-xs text-fg-subtle">{line.note}</p>}
+      {line.basis && line.total === null && !line.off && (
+        <p className="mt-0.5 text-xs text-warning">Can&apos;t convert {line.basis.currency} right now, so it isn&apos;t added.</p>
+      )}
+
+      <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+        {needsHome && (
+          <Link href="/profile" className="link">
+            Set your home airport
+          </Link>
+        )}
+        <button type="button" className="link" disabled={disabled} onClick={onEdit}>
+          {line.kind === "custom" || line.source === "you" ? "Edit" : line.basis ? "Use my own amount" : "Enter the cost"}
+        </button>
+        {line.kind === "custom" ? (
+          <button type="button" className="link-muted" disabled={disabled} onClick={onRemove}>
+            Remove
+          </button>
+        ) : (
+          <>
+            {!line.off && (line.basis || line.source === "you") && (
+              <button type="button" className="link-muted" disabled={disabled} onClick={onExclude}>
+                Don&apos;t count
+              </button>
+            )}
+            {line.source === "you" && (
+              <button type="button" className="link-muted" disabled={disabled} onClick={onReset}>
+                {line.off ? "Count it again" : "Back to the estimate"}
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </Row>
+  );
+}
+
+type BasisInput = { amount: number; currency: string; per: CostBasis["per"]; unit: CostUnit };
+
+function CostEditor({
+  title,
+  custom,
+  initialLabel,
+  initial,
+  fallback,
+  kind,
+  currency,
+  saving,
+  onSave,
+  onCancel,
+}: {
+  title: string;
+  custom: boolean;
+  initialLabel: string;
+  /** The traveler's current amount, if any. */
+  initial: CostBasis | null;
+  /** The estimate, for the placeholder and what it covers. */
+  fallback: CostBasis | null;
+  kind: ExtraKind;
+  currency: string;
+  saving: boolean;
+  onSave: (label: string, basis: BasisInput) => void;
+  onCancel: () => void;
+}) {
+  const start = initial ?? fallback;
+  const [label, setLabel] = useState(initialLabel);
+  const [amount, setAmount] = useState(initial ? String(initial.amount.max) : "");
+  const [code, setCode] = useState(start?.currency ?? currency);
+  const [per, setPer] = useState<CostBasis["per"]>(start?.per ?? DEFAULT_BASIS[kind].per);
+  const [unit, setUnit] = useState<CostUnit>(start?.unit ?? DEFAULT_BASIS[kind].unit);
+  const [error, setError] = useState<string | null>(null);
+
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const value = Number(amount.replace(/[,\s]/g, ""));
+        if (custom && !label.trim()) return setError("Give it a name.");
+        if (!amount.trim() || !Number.isFinite(value) || value < 0) return setError("Enter an amount.");
+        setError(null);
+        onSave(label.trim(), { amount: value, currency: code, per, unit });
+      }}
+    >
+      <p className="font-medium">{title}</p>
+      {custom && (
+        <input
+          aria-label="What it's for"
+          value={label}
+          onChange={(e) => setLabel(e.target.value)}
+          placeholder="What is it? e.g. Spa, souvenirs, travel insurance"
+          maxLength={80}
+          className="input w-full"
+        />
+      )}
+      <div className="flex flex-wrap gap-2">
+        <input
+          aria-label="Amount"
+          inputMode="decimal"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          placeholder={fallback ? `e.g. ${Math.round(fallback.amount.max)}` : "Amount"}
+          className="input w-32 tabular-nums"
+          autoFocus
+        />
+        <select value={code} onChange={(e) => setCode(e.target.value)} aria-label="Currency" className="input w-24">
+          {CURRENCIES.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+        <select
+          value={per}
+          onChange={(e) => setPer(e.target.value as CostBasis["per"])}
+          aria-label="Who it's for"
+          className="input w-auto"
+        >
+          <option value="person">per person</option>
+          <option value="group">for everyone</option>
+        </select>
+        <select value={unit} onChange={(e) => setUnit(e.target.value as CostUnit)} aria-label="How often" className="input w-auto">
+          <option value="trip">whole trip</option>
+          <option value="day">each day</option>
+          <option value="night">each night</option>
+        </select>
+      </div>
+      <div className="flex gap-2">
+        <button type="submit" disabled={saving} className="btn btn-primary btn-sm">
+          {saving && <LoaderCircle className="size-4 animate-spin" aria-hidden />}
+          Save
+        </button>
+        <button type="button" disabled={saving} onClick={onCancel} className="btn btn-ghost btn-sm">
+          Cancel
+        </button>
+      </div>
+      {error && (
+        <p role="alert" className="text-xs text-danger">
+          {error}
+        </p>
+      )}
+    </form>
   );
 }
 
@@ -184,7 +633,7 @@ function BudgetBar({
         <div className="absolute -inset-y-1 w-0.5 rounded-full bg-fg" style={{ left: pct(target) }} aria-hidden />
       </div>
       <p className="mt-2 text-xs text-fg-muted tabular-nums">
-        Plan ≈ {formatMoneyRange(total, currency)} against your {formatMoney(target, currency)}
+        Trip ≈ {formatMoneyRange(total, currency)} against your {formatMoney(target, currency)}
         {left >= 0 ? ` · about ${formatMoney(left, currency)} to spare at the high end` : ""}
       </p>
     </div>
