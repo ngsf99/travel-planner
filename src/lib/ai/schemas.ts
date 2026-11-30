@@ -63,6 +63,20 @@ export const TripRequestOutput = z.object({
 });
 export type TripRequestOutput = z.infer<typeof TripRequestOutput>;
 
+/** What to wear, from the typical temperatures for the trip's dates and what's planned. */
+export const ClothingOutput = z.object({
+  summary: z
+    .string()
+    .describe("One short line on how the temperatures will feel, e.g. 'Warm afternoons, cool evenings: dress in layers'"),
+  wear: z
+    .array(z.string())
+    .describe("4-7 specific clothing or footwear items with a few words on why, most important first"),
+  tips: z
+    .array(z.string())
+    .describe("0-3 notes tied to specific plans or local dress customs, naming the day when relevant; empty if none"),
+});
+export type ClothingOutput = z.infer<typeof ClothingOutput>;
+
 const nullableText = (what: string) => z.string().nullable().describe(`${what}; null to leave unchanged`);
 
 export const EditOperation = z.discriminatedUnion("op", [

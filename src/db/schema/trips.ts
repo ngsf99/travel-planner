@@ -17,6 +17,7 @@ import {
   TRIP_STATUSES,
   type ItinerarySnapshot,
   type TripBrief,
+  type TripWeather,
 } from "@/lib/trips/types";
 
 import { user } from "./auth";
@@ -50,6 +51,8 @@ export const trips = pgTable(
     // Destination center from Places, used to bias place searches and center the map.
     centerLat: doublePrecision("center_lat"),
     centerLng: doublePrecision("center_lng"),
+    // Typical temperatures and clothing advice, worked out the first time the planned trip is opened.
+    weather: jsonb("weather").$type<TripWeather>(),
     ...timestamps,
   },
   (t) => [index("trips_user_idx").on(t.userId, t.startDate)],

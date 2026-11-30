@@ -49,6 +49,16 @@ export function formatRange(start: string, end: string): string {
   return `${s.getUTCDate()} – ${endText}`;
 }
 
+/** "7 – 13 Sep", or across months "28 Sep – 4 Oct". No year, for "this time of year" labels. */
+export function formatDayMonthRange(start: string, end: string): string {
+  const s = toUtc(start);
+  const e = toUtc(end);
+  const opts = { day: "numeric", month: "short", timeZone: "UTC" } as const;
+  const endText = e.toLocaleDateString("en-GB", opts);
+  if (s.getUTCMonth() === e.getUTCMonth()) return `${s.getUTCDate()} – ${endText}`;
+  return `${s.toLocaleDateString("en-GB", opts)} – ${endText}`;
+}
+
 /** Accepts "9:00" or "09:00"; returns "09:00", or null for anything else. */
 export function normalizeTime(value: string | null | undefined): string | null {
   if (!value) return null;
