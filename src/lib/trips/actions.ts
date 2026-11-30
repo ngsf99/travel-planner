@@ -16,6 +16,7 @@ import { isIsoDate, tripLength } from "@/lib/dates";
 import { type LatLng, placesConfigured, searchPlace } from "@/lib/places/google";
 import { RoutesError } from "@/lib/routes/google";
 import { fillMissingLegs, legPairs } from "@/lib/routes/legs";
+import { costTexts, fillMissingCosts } from "@/lib/budget/costs";
 import { mainArea, typicalTemperatures, WeatherError } from "@/lib/weather/open-meteo";
 
 import { saveSnapshot } from "./persist";
@@ -282,4 +283,54 @@ export async function fillTravelTimes(tripId: string): Promise<{ error?: string 
             : "Couldn't get some travel times. Try reloading the page.",
     };
   }
+}
+
+const costFillsInFlight = new Map<string, Promise<void>>();
+
+/**
+ * Reads the stops' cost texts that aren't in the cache yet into numbers (one Claude call per
+ * 80 texts). The page calls this when it renders with costs pending, then refreshes.
+ */
+export async function fillCostEstimates(tripId: string): Promise<{ error?: string }> {
+  const user = await requireUser(`/trips/${tripId}`);
+  const trip = await getOwnedTrip(tripId, user.id);
+  if (!trip) return { error: "Trip not found." };
+  if (trip.status !== "ready") return {};
+
+  try {
+    let run = costFillsInFlight.get(trip.id);
+    if (!run) {
+      run = (async () => {
+        await fillMissingCosts(trip.destination, costTexts(await loadSnapshot(trip)));
+      })().finally(() => costFillsInFlight.delete(trip.id));
+      costFillsInFlight.set(trip.id, run);
+    }
+    await run;
+    return {};
+  } catch (error) {
+    console.error("[costs]", error);
+    return { error: `Couldn't read the costs in your plan: ${describeAiFailure(error)}` };
+  }
+}
+
+const BudgetInput = z.object({
+  amount: z.number().positive().max(1_000_000_000).nullable(),
+  currency: z.string().refine(isCurrency, "Pick a currency from the list."),
+});
+
+/** Sets (or, with a null amount, clears) the traveler's budget for the whole trip. */
+export async function setTripBudget(tripId: string, input: unknown): Promise<{ error?: string }> {
+  const user = await requireUser(`/trips/${tripId}`);
+  const trip = await getOwnedTrip(tripId, user.id);
+  if (!trip) return { error: "Trip not found." };
+  const parsed = BudgetInput.safeParse(input);
+  if (!parsed.success) return { error: "Enter an amount above zero." };
+
+  const { amount, currency } = parsed.data;
+  await db
+    .update(trips)
+    .set({ budgetAmount: amount, budgetCurrency: amount === null ? null : currency })
+    .where(eq(trips.id, trip.id));
+  refresh();
+  return {};
 }
