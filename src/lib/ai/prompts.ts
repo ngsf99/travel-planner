@@ -118,6 +118,61 @@ ${texts.map((t) => `${t.id}: ${t.text}`).join("\n")}
 </costs>`;
 }
 
+export const EXTRAS_SYSTEM = `You estimate the costs of a trip that its itinerary's stops don't price, for the traveler's budget. Give typical prices for the season and the traveler's budget level, not live quotes, as a realistic low-high range.
+
+Return every amount in the currency you are given.
+
+- getting_there: the return journey between the traveler's home and the destination for the trip dates, per person, both ways. Usually economy flights booked a few weeks ahead; use train or bus when that's how most people would go. counted is false when you can't tell where they start from.
+- stay: one night of accommodation for the whole group (enough rooms for the travelers), matching the budget level and the lodging area if one is given.
+- transfers: from the arrival airport or station to the accommodation and back at the end, for the whole group, the way most visitors would (train, bus, or taxi when that's normal or the group is 3 or more).
+- days: one entry for every day.
+  - getting_around is the local transport between that day's stops for the whole group: fares for public transport or taxis, or fuel and parking when the plan uses a car. Use the hop distances and what's usual there: short hops are walked and cost nothing.
+  - meals is per person: the meals and drinks that day that aren't already stops in the plan (breakfast, lunch, dinner, coffee, snacks, water). A food stop covers that meal. On arrival and departure days count only the meals while they're there.
+- Don't count anything a stop's cost note already prices, such as a taxi, car hire, a hotel or a flight. When a stop already prices the whole of getting_there, stay or transfers, set counted to false and say so in the note.
+- Each note is one short plain sentence to the traveler ("you"), under 20 words: what you assumed (type of flight, class and area of hotel, how people get around). Don't repeat prices or go day by day.`;
+
+export type ExtrasInput = {
+  trip: TripForPrompt;
+  /** The traveler's home airport or city, if they've given one. */
+  home: string;
+  dailyBudget: string;
+  transport: string;
+  currency: string | null;
+  snapshot: ItinerarySnapshot;
+  /** Straight-line km between consecutive stops, by activity id of the stop travelled to. */
+  hops: Map<string, number>;
+};
+
+export function buildExtrasMessage(input: ExtrasInput): string {
+  const { trip, snapshot } = input;
+  const nights = Math.max(0, snapshot.days.length - 1);
+  const plan = snapshot.days
+    .map((day) => {
+      const stops = day.activities.map((a) => {
+        const km = input.hops.get(a.id);
+        const hop = km === undefined ? "" : ` (${km < 1 ? "<1" : Math.round(km)} km from the previous stop)`;
+        const time = a.startTime ? `${a.startTime} ` : "";
+        return `- ${time}[${a.category}] ${a.title}${hop}; cost note: ${a.costEstimate?.trim() || "none"}`;
+      });
+      return `Day ${day.dayNumber} (${day.date}): ${day.title}\n${stops.join("\n")}`;
+    })
+    .join("\n\n");
+
+  return `Destination: ${trip.destination}
+Dates: ${trip.startDate} to ${trip.endDate} (${snapshot.days.length} days, ${nights} nights)
+Travelers: ${trip.travelers}
+Budget level: ${trip.budget || input.dailyBudget || "not given (assume mid-range)"}
+Lodging area: ${trip.brief.lodgingArea || "not given"}
+Traveler's home: ${input.home || "unknown"}
+How they like to get around: ${input.transport || "not given"}
+Trip notes: ${trip.brief.notes || "none"}
+Currency for every amount: ${input.currency ?? "the destination's local currency"}
+
+<plan>
+${plan}
+</plan>`;
+}
+
 export type ClothingInput = {
   trip: TripForPrompt;
   avgHighC: number;
