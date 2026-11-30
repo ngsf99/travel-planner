@@ -25,6 +25,14 @@ export type TripBrief = {
   notes: string;
 };
 
+/** Currencies the app can convert between (Frankfurter: European Central Bank daily rates). */
+export const CURRENCIES = [
+  ...["AUD", "BRL", "CAD", "CHF", "CNY", "CZK", "DKK", "EUR", "GBP", "HKD"],
+  ...["HUF", "IDR", "ILS", "INR", "ISK", "JPY", "KRW", "MXN", "MYR", "NOK"],
+  ...["NZD", "PHP", "PLN", "RON", "SEK", "SGD", "THB", "TRY", "USD", "ZAR"],
+];
+export const isCurrency = (value: string) => CURRENCIES.includes(value);
+
 export const PACES = ["relaxed", "balanced", "packed"] as const;
 export type Pace = (typeof PACES)[number];
 
@@ -37,6 +45,8 @@ export type TravelerProfile = {
   food: string;
   transport: string;
   homeAirport: string;
+  /** Budget totals are also shown in this currency. */
+  homeCurrency: string;
   avoid: string;
   notes: string;
 };
@@ -50,6 +60,7 @@ export const EMPTY_PROFILE: TravelerProfile = {
   food: "",
   transport: "",
   homeAirport: "",
+  homeCurrency: "USD",
   avoid: "",
   notes: "",
 };
@@ -155,6 +166,37 @@ export type TravelLeg = {
   fastestMinutes: number | null;
   /** The route line to draw on the map (the first option's), as an encoded polyline. */
   polyline: string | null;
+};
+
+/** One charge read from a stop's cost text, e.g. "€3 pp" or "~€40-50 taxi". */
+export type CostPart = { min: number; max: number; currency: string; per: "person" | "group" };
+/** A stop's cost text as numbers. No parts and not free means the text gave no amount. */
+export type ParsedCost = { free: boolean; parts: CostPart[] };
+
+export type Money = { min: number; max: number };
+
+/** Estimated spend for the stops in the plan, in the trip's main currency. */
+export type BudgetSummary = {
+  /** The currency most of the plan's prices are in; null until costs are read. */
+  currency: string | null;
+  travelers: number;
+  /** Whole group, and the same divided by travelers. */
+  total: Money;
+  perPerson: Money;
+  byDay: { dayNumber: number; perPerson: Money }[];
+  byCategory: { category: ActivityCategory; total: Money }[];
+  /** Stop counts: with a price, free, and with no usable price. */
+  priced: number;
+  free: number;
+  unpriced: number;
+  /** Stops whose cost text hasn't been read yet. */
+  pending: number;
+  /** 1 unit of the trip currency in the traveler's home currency (null if same or unavailable). */
+  home: { currency: string; rate: number } | null;
+  /** The traveler's budget for the trip, and the same in the trip currency when it can be converted. */
+  target: { amount: number; currency: string; inTripCurrency: number | null } | null;
+  /** Date of the exchange rates used, if any. */
+  ratesDate: string | null;
 };
 
 export type TripMeta = {

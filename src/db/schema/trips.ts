@@ -51,6 +51,9 @@ export const trips = pgTable(
     // Destination center from Places, used to bias place searches and center the map.
     centerLat: doublePrecision("center_lat"),
     centerLng: doublePrecision("center_lng"),
+    // The traveler's budget for the whole trip (optional).
+    budgetAmount: doublePrecision("budget_amount"),
+    budgetCurrency: text("budget_currency"),
     // Typical temperatures and clothing advice, worked out the first time the planned trip is opened.
     weather: jsonb("weather").$type<TripWeather>(),
     ...timestamps,
