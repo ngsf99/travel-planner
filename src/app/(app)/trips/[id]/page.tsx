@@ -71,6 +71,9 @@ async function Trip({ params }: { params: PageProps<"/trips/[id]">["params"] }) 
         snapshot={data.snapshot}
         places={data.places}
         messages={data.messages}
+        travel={data.travel}
+        travelMissing={data.travelMissing}
+        noTransitData={data.noTransitData}
       />
     </>
   );
