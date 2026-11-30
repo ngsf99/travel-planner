@@ -9,6 +9,7 @@ import { ChatPanel } from "./chat-panel";
 import { DayMap, type MapPoint } from "./day-map";
 import { DayTimeline } from "./day-timeline";
 import { GeneratePanel } from "./generate-panel";
+import { WeatherCard } from "./weather-card";
 
 type Props = {
   trip: TripMeta;
@@ -54,6 +55,8 @@ export function TripWorkspace({ trip, statusMessage, snapshot, places, messages 
   return (
     <div className="split-view mt-6">
       <section aria-label="Itinerary" className="min-w-0 space-y-4">
+        <WeatherCard tripId={trip.id} initial={trip.weather} />
+
         <div role="tablist" aria-label="Days" className="segmented">
           {snapshot.days.map((d) => (
             <button

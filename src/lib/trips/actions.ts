@@ -7,15 +7,18 @@ import { z } from "zod";
 
 import { db } from "@/db";
 import { chatMessages, travelerProfiles, trips, tripVersions } from "@/db/schema";
+import { suggestClothing } from "@/lib/ai/clothing";
 import { describeAiFailure } from "@/lib/ai/client";
 import { readTripRequest } from "@/lib/ai/intake";
 import type { TripRequestOutput } from "@/lib/ai/schemas";
 import { requireUser } from "@/lib/auth/session";
 import { isIsoDate, tripLength } from "@/lib/dates";
+import { type LatLng, placesConfigured, searchPlace } from "@/lib/places/google";
+import { mainArea, typicalTemperatures, WeatherError } from "@/lib/weather/open-meteo";
 
 import { saveSnapshot } from "./persist";
-import { getOwnedTrip } from "./queries";
-import { PACES, type Pace, type TravelerProfile } from "./types";
+import { getOwnedTrip, loadPlaces, loadSnapshot, toPromptTrip, toTripMeta } from "./queries";
+import { PACES, type Pace, type TravelerProfile, type TripWeather } from "./types";
 
 const MAX_TRIP_DAYS = 21;
 
@@ -181,3 +184,61 @@ export async function saveProfile(_prev: ProfileFormState, formData: FormData): 
 
   return { saved: true };
 }
+
+export type WeatherResult = { weather: TripWeather } | { error: string };
+
+/**
+ * Typical temperatures for the trip's dates plus Claude's advice on what to wear. Worked out
+ * the first time a planned trip is opened, then saved on the trip (and redone if its dates change).
+ */
+export async function loadTripWeather(tripId: string): Promise<WeatherResult> {
+  const user = await requireUser(`/trips/${tripId}`);
+  const trip = await getOwnedTrip(tripId, user.id);
+  if (!trip) return { error: "Trip not found." };
+  const saved = toTripMeta(trip).weather;
+  if (saved) return { weather: saved };
+  if (trip.status !== "ready") return { error: "Plan the trip first." };
+
+  try {
+    const snapshot = await loadSnapshot(trip);
+    const placesById = await loadPlaces(snapshot);
+    const stops = snapshot.days.flatMap((day) =>
+      day.activities.flatMap((a) => (a.placeId && placesById[a.placeId] ? [placesById[a.placeId]] : [])),
+    );
+    // Temperatures where most stops are clustered, then the map center, then wherever Places puts the destination.
+    let point: LatLng | null =
+      mainArea(stops) ??
+      (trip.centerLat !== null && trip.centerLng !== null ? { lat: trip.centerLat, lng: trip.centerLng } : null);
+    if (!point && placesConfigured()) {
+      const place = await searchPlace(trip.destination);
+      if (place) point = { lat: place.lat, lng: place.lng };
+    }
+    if (!point) return { error: "Couldn't find this destination on the map, so there's no weather for it." };
+
+    const today = new Date().toISOString().slice(0, 10);
+    const temps = await typicalTemperatures(point, trip.startDate, trip.endDate, today);
+    const clothing = await suggestClothing({ trip: toPromptTrip(trip), snapshot, ...temps });
+
+    const weather: TripWeather = {
+      startDate: trip.startDate,
+      endDate: trip.endDate,
+      ...temps,
+      clothing: {
+        summary: clothing.summary.trim(),
+        wear: tidyList(clothing.wear, 7),
+        tips: tidyList(clothing.tips, 3),
+      },
+    };
+    await db.update(trips).set({ weather }).where(eq(trips.id, trip.id));
+    return { weather };
+  } catch (error) {
+    console.error("[weather]", error);
+    return { error: error instanceof WeatherError ? error.message : describeAiFailure(error) };
+  }
+}
+
+const tidyList = (items: string[], max: number) =>
+  items
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .slice(0, max);
