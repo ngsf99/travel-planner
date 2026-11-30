@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import { places } from "@/db/schema";
+import type { LatLng } from "@/lib/geo";
 import type { PlaceInfo } from "@/lib/trips/types";
 
 /** Google allows caching place IDs indefinitely; refresh other details after this. */
@@ -21,7 +22,8 @@ const FIELD_MASK = [
   "places.regularOpeningHours",
 ].join(",");
 
-export type LatLng = { lat: number; lng: number };
+// Re-exported so existing imports from the Places client keep working.
+export type { LatLng };
 
 type ApiPlace = {
   id: string;
