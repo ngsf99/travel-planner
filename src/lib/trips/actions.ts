@@ -20,7 +20,7 @@ import { mainArea, typicalTemperatures, WeatherError } from "@/lib/weather/open-
 
 import { saveSnapshot } from "./persist";
 import { getOwnedTrip, loadPlaces, loadSnapshot, toPromptTrip, toTripMeta } from "./queries";
-import { PACES, type Pace, type TravelerProfile, type TripWeather } from "./types";
+import { isCurrency, PACES, type Pace, type TravelerProfile, type TripWeather } from "./types";
 
 const MAX_TRIP_DAYS = 21;
 
@@ -175,6 +175,7 @@ export async function saveProfile(_prev: ProfileFormState, formData: FormData): 
     food: text(formData, "food"),
     transport: text(formData, "transport", 300),
     homeAirport: text(formData, "homeAirport", 100),
+    homeCurrency: isCurrency(text(formData, "homeCurrency", 3)) ? text(formData, "homeCurrency", 3) : "USD",
     avoid: text(formData, "avoid"),
     notes: text(formData, "notes", 2000),
   };
