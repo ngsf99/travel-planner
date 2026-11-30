@@ -59,6 +59,51 @@ ${transcript}
 </conversation>`;
 }
 
+export const CLOTHING_SYSTEM = `You tell a traveler what clothes to bring for a trip. You get the typical temperatures for the trip's dates (averages over past years, not a forecast) and the planned itinerary.
+
+Rules:
+- Base the advice on the numbers: the average daytime high and night-time low in °C. A big gap between them means layers. Check the plan for early starts, late evenings and long days outdoors, when it will be closer to the low.
+- summary: one short line on how it will feel, without numbers.
+- wear: 4-7 items, most important first. Each is a specific piece of clothing or footwear with a few words on why, under 12 words, e.g. "Light fleece or sweater for cool evenings".
+- tips: up to 3 notes tied to specific stops or local dress customs, e.g. covered shoulders and knees for temples, sturdy shoes for a hike, something smarter for a fine-dining dinner. Name the day when it helps. Leave tips empty rather than give generic advice.
+- The temperatures are for the area where most stops are. If some stops are somewhere with a clearly different climate, such as a mountain summit or a hike well above the town, say so in a tip with rough guidance.
+- Only temperatures and the plan matter here. Don't mention rain, forecasts or how many of each item to pack.
+- Plain text, no emojis.`;
+
+export type ClothingInput = {
+  trip: TripForPrompt;
+  avgHighC: number;
+  avgLowC: number;
+  years: number;
+  windowStart: string;
+  windowEnd: string;
+  snapshot: ItinerarySnapshot;
+};
+
+export function buildClothingMessage(input: ClothingInput): string {
+  const plan = input.snapshot.days
+    .map((day) => {
+      const stops = day.activities
+        .map((a) => `  ${a.startTime ?? "--:--"}-${a.endTime ?? "--:--"} [${a.category}] ${a.title}`)
+        .join("\n");
+      return `Day ${day.dayNumber} (${weekday(day.date)}): ${day.title}\n${stops || "  (nothing planned)"}`;
+    })
+    .join("\n\n");
+  return `<trip>
+${tripBlock(input.trip)}
+</trip>
+
+<typical_temperatures>
+Average daytime high: ${input.avgHighC.toFixed(1)} °C
+Average night-time low: ${input.avgLowC.toFixed(1)} °C
+(Averaged over ${input.years} past years for ${input.windowStart.slice(5)} to ${input.windowEnd.slice(5)}.)
+</typical_temperatures>
+
+<itinerary>
+${plan}
+</itinerary>`;
+}
+
 function profileBlock(profile: TravelerProfile): string {
   const lines = [
     `Pace: ${profile.pace}`,
