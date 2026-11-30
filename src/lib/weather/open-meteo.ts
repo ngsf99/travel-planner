@@ -1,7 +1,7 @@
 import "server-only";
 
 import { addDays, tripLength } from "@/lib/dates";
-import type { LatLng } from "@/lib/places/google";
+import { distanceKm, type LatLng } from "@/lib/geo";
 
 // Typical temperatures from Open-Meteo's historical weather API (ERA5 reanalysis).
 // Free for non-commercial use, no API key. Data is CC BY 4.0, so the UI credits Open-Meteo.
@@ -48,12 +48,6 @@ export function mainArea(points: LatLng[]): LatLng | null {
     }
   }
   return best;
-}
-
-/** Flat-earth distance: plenty accurate to compare stops within one trip. */
-function distanceKm(a: LatLng, b: LatLng): number {
-  const x = (b.lng - a.lng) * Math.cos((((a.lat + b.lat) / 2) * Math.PI) / 180);
-  return 111.2 * Math.hypot(x, b.lat - a.lat);
 }
 
 /** The trip dates, widened to at least a week centred on the trip, so short trips get a weekly average. */

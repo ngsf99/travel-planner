@@ -5,6 +5,7 @@ import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
 import { activities, chatMessages, places, travelerProfiles, tripDays, trips } from "@/db/schema";
 import type { TripForPrompt } from "@/lib/ai/prompts";
+import { cachedLegs, legPairs, transitUnavailable } from "@/lib/routes/legs";
 
 import {
   type ChatMessageView,
@@ -200,5 +201,17 @@ export async function getTripWorkspace(tripId: string, userId: string) {
   if (!trip) return null;
   const [snapshot, messages] = await Promise.all([loadSnapshot(trip), loadChat(trip.id)]);
   const placesById = await loadPlaces(snapshot);
-  return { trip: toTripMeta(trip), statusMessage: trip.statusMessage, snapshot, places: placesById, messages };
+  const pairs = legPairs(snapshot, placesById);
+  const travel = await cachedLegs(pairs);
+  return {
+    trip: toTripMeta(trip),
+    statusMessage: trip.statusMessage,
+    snapshot,
+    places: placesById,
+    messages,
+    travel: travel.legs,
+    travelMissing: travel.missing,
+    /** True for trips in Japan, where Google's API has no train or bus routes. */
+    noTransitData: pairs.some(transitUnavailable),
+  };
 }

@@ -1,24 +1,35 @@
 "use client";
 
-import { AdvancedMarker, APIProvider, Map as GoogleMap, useMap } from "@vis.gl/react-google-maps";
+import { AdvancedMarker, APIProvider, Map as GoogleMap, Polyline, useMap } from "@vis.gl/react-google-maps";
 import { MapPin } from "lucide-react";
 import { useEffect } from "react";
+
+import type { TravelMode } from "@/lib/trips/types";
 
 const MAPS_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_KEY;
 // Google's demo map ID works for development; create your own for real use.
 const MAP_ID = process.env.NEXT_PUBLIC_GOOGLE_MAP_ID || "DEMO_MAP_ID";
 
 export type MapPoint = { id: string; number: number; title: string; lat: number; lng: number };
+/** A leg's route line, as an encoded polyline. Walks are dotted, rides solid. */
+export type MapRoute = { id: string; polyline: string; mode: TravelMode };
+
+// Route lines need a real colour value (not a CSS variable). Close to --accent-strong in both themes.
+const ROUTE_COLOR = "#6b4fc8";
+const DOT: google.maps.IconSequence[] = [
+  { icon: { path: "M 0,-1 0,1", strokeOpacity: 0.9, strokeColor: ROUTE_COLOR, scale: 3 }, offset: "0", repeat: "10px" },
+];
 
 type Props = {
   points: MapPoint[];
+  routes?: MapRoute[];
   center: { lat: number; lng: number } | null;
   focusId: string | null;
   onSelect: (id: string) => void;
   className?: string;
 };
 
-export function DayMap({ points, center, focusId, onSelect, className = "" }: Props) {
+export function DayMap({ points, routes = [], center, focusId, onSelect, className = "" }: Props) {
   if (!MAPS_KEY) {
     return (
       <div
@@ -46,6 +57,20 @@ export function DayMap({ points, center, focusId, onSelect, className = "" }: Pr
           clickableIcons={false}
           className="size-full"
         >
+          {routes.map((route) =>
+            route.mode === "walk" ? (
+              <Polyline key={route.id} encodedPath={route.polyline} strokeOpacity={0} icons={DOT} clickable={false} />
+            ) : (
+              <Polyline
+                key={route.id}
+                encodedPath={route.polyline}
+                strokeColor={ROUTE_COLOR}
+                strokeOpacity={0.75}
+                strokeWeight={4}
+                clickable={false}
+              />
+            ),
+          )}
           {points.map((point) => {
             const active = point.id === focusId;
             return (

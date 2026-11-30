@@ -13,8 +13,8 @@ Next.js 16 (App Router, Cache Components) · React 19 · TypeScript · Tailwind 
      - an OAuth consent screen (External, with your Gmail as a test user)
      - an OAuth client (Web) with redirect URI `http://localhost:3000/api/auth/callback/google`
      - billing turned on, with a budget alert
-     - **Places API (New)** and **Maps JavaScript API** enabled
-     - two API keys: a server key restricted to Places API, and a browser key restricted to Maps JavaScript API and your referrers
+     - **Places API (New)**, **Routes API** and **Maps JavaScript API** enabled
+     - two API keys: a server key restricted to Places API (New) and Routes API, and a browser key restricted to Maps JavaScript API and your referrers
      - a Map ID
 2. **Configure:**
    ```bash

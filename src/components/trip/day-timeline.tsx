@@ -2,10 +2,39 @@
 
 /* eslint-disable @next/next/no-img-element -- photos come from an auth-gated redirect route */
 
-import { Clock, ExternalLink, Lightbulb, Star, Wallet } from "lucide-react";
-import { useEffect, useRef } from "react";
+import {
+  AlertTriangle,
+  Bus,
+  CableCar,
+  Car,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  ExternalLink,
+  Footprints,
+  Info,
+  Lightbulb,
+  LoaderCircle,
+  Ship,
+  Star,
+  TrainFront,
+  TrainFrontTunnel,
+  TramFront,
+  Wallet,
+} from "lucide-react";
+import { Fragment, useEffect, useRef } from "react";
 
-import type { PlaceInfo, SnapshotActivity, SnapshotDay } from "@/lib/trips/types";
+import { normalizeTime } from "@/lib/dates";
+import type {
+  PlaceInfo,
+  SnapshotActivity,
+  SnapshotDay,
+  TransitStep,
+  TransitVehicle,
+  TravelLeg,
+  TravelMode,
+  TravelOption,
+} from "@/lib/trips/types";
 
 import { CATEGORY } from "./category";
 
@@ -13,18 +42,32 @@ type Props = {
   day: SnapshotDay;
   places: Record<string, PlaceInfo>;
   numbers: Map<string, number>;
+  /** Getting to each stop from the previous one, keyed by the arriving activity's id. */
+  travel: Record<string, TravelLeg>;
+  /** "loading" while travel times are being fetched, an error message, or null. */
+  travelStatus: string | null;
+  /** Japan: Google's API has no train or bus routes there (transit is Claude's estimate). */
+  noTransitData: boolean;
   focusId: string | null;
   onFocus: (id: string) => void;
 };
 
-export function DayTimeline({ day, places, numbers, focusId, onFocus }: Props) {
+export function DayTimeline({ day, places, numbers, travel, travelStatus, noTransitData, focusId, onFocus }: Props) {
   const count = day.activities.length;
+  const byId = new Map(day.activities.map((a) => [a.id, a]));
   return (
     <div className="card overflow-hidden">
       <div className="flex items-start justify-between gap-3 border-b px-4 py-3.5 sm:px-5">
         <div className="min-w-0">
           <h2 className="text-lg">{day.title}</h2>
           {day.summary && <p className="mt-0.5 text-fg-muted">{day.summary}</p>}
+          {travelStatus === "loading" ? (
+            <p className="mt-1.5 flex items-center gap-1.5 text-xs text-fg-subtle" aria-live="polite">
+              <LoaderCircle className="size-3.5 animate-spin" aria-hidden /> Adding travel times between stops…
+            </p>
+          ) : (
+            travelStatus && <p className="mt-1.5 text-xs text-warning">{travelStatus}</p>
+          )}
         </div>
         <span className="badge shrink-0 tabular-nums">
           {count} stop{count === 1 ? "" : "s"}
@@ -35,20 +78,261 @@ export function DayTimeline({ day, places, numbers, focusId, onFocus }: Props) {
         <p className="px-5 py-12 text-center text-fg-muted">Nothing planned for this day yet. Ask in the chat to add something.</p>
       ) : (
         <ol className="divide-y">
-          {day.activities.map((activity) => (
-            <ActivityRow
-              key={activity.id}
-              activity={activity}
-              place={activity.placeId ? places[activity.placeId] : undefined}
-              number={numbers.get(activity.id)}
-              focused={focusId === activity.id}
-              onFocus={() => onFocus(activity.id)}
-            />
-          ))}
+          {day.activities.map((activity) => {
+            const leg = travel[activity.id];
+            const from = leg ? byId.get(leg.fromActivityId) : undefined;
+            return (
+              <Fragment key={activity.id}>
+                {leg && from && (
+                  <TravelRow
+                    leg={leg}
+                    from={from}
+                    to={activity}
+                    fromPlace={from.placeId ? places[from.placeId] : undefined}
+                    toPlace={activity.placeId ? places[activity.placeId] : undefined}
+                    noTransitData={noTransitData}
+                  />
+                )}
+                <ActivityRow
+                  activity={activity}
+                  place={activity.placeId ? places[activity.placeId] : undefined}
+                  number={numbers.get(activity.id)}
+                  focused={focusId === activity.id}
+                  onFocus={() => onFocus(activity.id)}
+                />
+              </Fragment>
+            );
+          })}
         </ol>
       )}
     </div>
   );
+}
+
+const MODES: Record<TravelMode, { icon: typeof Car; label: string }> = {
+  walk: { icon: Footprints, label: "walk" },
+  transit: { icon: TramFront, label: "transit" },
+  drive: { icon: Car, label: "drive" },
+};
+
+const VEHICLES: Record<TransitVehicle, typeof Car> = {
+  bus: Bus,
+  train: TrainFront,
+  subway: TrainFrontTunnel,
+  tram: TramFront,
+  ferry: Ship,
+  other: CableCar,
+};
+
+/**
+ * Slim row between two stops: how long it takes to get there and a warning if the gap is too
+ * short. Public transport also shows its steps like Google Maps (walk › 14 › U2 › walk), and
+ * expands to each line, direction, stops and minutes.
+ */
+function TravelRow({
+  leg,
+  from,
+  to,
+  fromPlace,
+  toPlace,
+  noTransitData,
+}: {
+  leg: TravelLeg;
+  from: SnapshotActivity;
+  to: SnapshotActivity;
+  fromPlace?: PlaceInfo;
+  toPlace?: PlaceInfo;
+  noTransitData: boolean;
+}) {
+  if (leg.options.length === 0) return null;
+  const gap = minutesBetween(from.endTime, to.startTime);
+  // A travel stop ("Drive to the trailhead", "Arrive at the airport") already plans the journey,
+  // and it often runs straight into the next stop, so don't second-guess it.
+  const plannedTravel = from.category === "transport" || to.category === "transport";
+  // Otherwise warn when even the quickest way there takes noticeably longer than the plan allows.
+  const tight = !plannedTravel && gap !== null && leg.fastestMinutes !== null && leg.fastestMinutes > gap + 5;
+  const transit = leg.options.find((o) => o.transit?.steps.some((step) => step.kind === "ride"))?.transit;
+  const steps = transit?.steps;
+  // Google Maps has the exact route, including Japanese trains and buses, which its API doesn't share:
+  // open those legs in transit mode unless it's a short walk.
+  const firstMode = leg.options[0]?.mode ?? "walk";
+  const mapsMode: TravelMode = transit || (noTransitData && firstMode !== "walk") ? "transit" : firstMode;
+  const mapsUrl = fromPlace && toPlace ? directionsUrl(fromPlace, toPlace, mapsMode) : null;
+
+  const summary = (
+    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-fg-muted">
+      <span className="sr-only">Getting here: </span>
+      {leg.options.map((option) => (
+        <OptionSummary key={option.mode} option={option} />
+      ))}
+      {tight && (
+        <span className="flex items-center gap-1 font-semibold text-warning">
+          <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
+          {gap <= 0 ? "No time left to get here" : `Only ${gap} min to get here`}
+        </span>
+      )}
+      <span className="ml-auto flex items-center gap-2">
+        {mapsUrl && (
+          <a href={mapsUrl} target="_blank" rel="noreferrer" className="link flex items-center gap-1 text-xs">
+            Google Maps <ExternalLink className="size-3" aria-hidden />
+          </a>
+        )}
+        {steps && <ChevronDown className="size-3.5 shrink-0 transition-transform group-open:rotate-180" aria-hidden />}
+      </span>
+    </p>
+  );
+
+  return (
+    <li className="grid grid-cols-[3rem_minmax(0,1fr)] gap-x-3 bg-surface-muted/50 px-4 py-2 text-xs sm:grid-cols-[3.25rem_minmax(0,1fr)_auto] sm:px-5">
+      <span aria-hidden />
+      {steps ? (
+        <details className="group min-w-0">
+          <summary className="cursor-pointer list-none space-y-1.5 [&::-webkit-details-marker]:hidden">
+            {summary}
+            <StepStrip steps={steps} />
+          </summary>
+          <RideList steps={steps} />
+          {transit?.estimated && (
+            <p className="mt-2.5 flex gap-1.5 rounded-md bg-surface px-2.5 py-2 text-fg-muted">
+              <Info className="mt-px size-3.5 shrink-0 text-accent-strong" aria-hidden />
+              <span>
+                Estimated route. Google&apos;s routing service doesn&apos;t provide train and bus routes in Japan, so
+                Claude estimated the lines, transfers and times from typical routes. Open Google Maps for live times
+                and platforms.
+              </span>
+            </p>
+          )}
+        </details>
+      ) : (
+        summary
+      )}
+    </li>
+  );
+}
+
+function OptionSummary({ option }: { option: TravelOption }) {
+  const { icon: Icon, label } = MODES[option.mode];
+  const transfers = option.transit?.steps.some((step) => step.kind === "ride") ? option.transit.transfers : null;
+  return (
+    <span className="flex items-center gap-1 tabular-nums">
+      <Icon className="size-3.5 shrink-0" aria-hidden />
+      {option.transit?.estimated && "≈ "}
+      {formatMinutes(option.minutes)} {label}
+      {option.mode === "walk" && <span className="text-fg-subtle">· {formatKm(option.meters)}</span>}
+      {transfers !== null && (
+        <span className="text-fg-subtle">
+          · {transfers === 0 ? "direct" : `${transfers} transfer${transfers === 1 ? "" : "s"}`}
+        </span>
+      )}
+      {option.transit?.estimated && (
+        <span className="badge h-4 px-1.5 text-[0.625rem]" title="Estimated by Claude: Google has no transit data for Japan">
+          estimate
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** walk 4 › [14] › [U2] › walk 2, like the route list in Google Maps. */
+function StepStrip({ steps }: { steps: TransitStep[] }) {
+  return (
+    <span className="flex flex-wrap items-center gap-1" aria-hidden>
+      {steps.map((step, i) => (
+        <Fragment key={i}>
+          {i > 0 && <ChevronRight className="size-3 shrink-0 text-fg-subtle" />}
+          {step.kind === "walk" ? (
+            <span className="flex items-center gap-0.5 text-fg-subtle tabular-nums">
+              <Footprints className="size-3.5" />
+              {step.minutes}
+            </span>
+          ) : (
+            <span className="flex items-center gap-1">
+              <VehicleIcon vehicle={step.vehicle} />
+              <LineChip step={step} />
+            </span>
+          )}
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+function RideList({ steps }: { steps: TransitStep[] }) {
+  return (
+    <ol className="mt-2.5 space-y-2 border-l-2 border-border-strong pl-3">
+      {steps.map((step, i) =>
+        step.kind === "walk" ? (
+          <li key={i} className="flex items-center gap-1.5 text-fg-subtle tabular-nums">
+            <Footprints className="size-3.5 shrink-0" aria-hidden />
+            Walk {formatMinutes(step.minutes)}
+            {step.meters > 0 && ` · ${formatKm(step.meters)}`}
+          </li>
+        ) : (
+          <li key={i} className="space-y-0.5">
+            <p className="flex flex-wrap items-center gap-1.5 text-fg">
+              <VehicleIcon vehicle={step.vehicle} />
+              <LineChip step={step} />
+              {step.lineName && step.lineName !== step.line && <span className="font-medium">{step.lineName}</span>}
+              {step.headsign && <span className="text-fg-muted">towards {step.headsign}</span>}
+            </p>
+            <p className="text-fg-muted tabular-nums">
+              {step.from} → {step.to}
+              {step.stops !== null && ` · ${step.stops} stop${step.stops === 1 ? "" : "s"}`} · {formatMinutes(step.minutes)}
+            </p>
+          </li>
+        ),
+      )}
+    </ol>
+  );
+}
+
+function VehicleIcon({ vehicle }: { vehicle: TransitVehicle }) {
+  const Icon = VEHICLES[vehicle];
+  return <Icon className="size-3.5 shrink-0 text-fg-muted" aria-label={vehicle} />;
+}
+
+/** The line's short name in its own colours when the operator publishes them. */
+function LineChip({ step }: { step: Extract<TransitStep, { kind: "ride" }> }) {
+  return (
+    <span
+      className={`rounded-xs px-1.5 py-px text-[0.6875rem] leading-4 font-bold ${step.color ? "" : "border bg-surface text-fg"}`}
+      style={step.color ? { backgroundColor: step.color, color: step.textColor ?? "#ffffff" } : undefined}
+    >
+      {step.line}
+    </span>
+  );
+}
+
+/** Google Maps directions between two places (Maps URLs: free, no key, opens the app on phones). */
+function directionsUrl(from: PlaceInfo, to: PlaceInfo, mode: TravelMode): string {
+  const params = new URLSearchParams({
+    api: "1",
+    origin: from.name,
+    origin_place_id: from.id,
+    destination: to.name,
+    destination_place_id: to.id,
+    travelmode: { walk: "walking", transit: "transit", drive: "driving" }[mode],
+  });
+  return `https://www.google.com/maps/dir/?${params}`;
+}
+
+/** Minutes from one "HH:MM" to a later one on the same day, or null if either is missing. */
+function minutesBetween(from: string | null, to: string | null): number | null {
+  const a = normalizeTime(from);
+  const b = normalizeTime(to);
+  if (!a || !b) return null;
+  const toMinutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  return toMinutes(b) - toMinutes(a);
+}
+
+function formatMinutes(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`;
+  const rest = minutes % 60;
+  return rest ? `${Math.floor(minutes / 60)} h ${rest} min` : `${minutes / 60} h`;
+}
+
+function formatKm(meters: number): string {
+  return meters < 1000 ? `${Math.round(meters / 10) * 10} m` : `${(meters / 1000).toFixed(1)} km`;
 }
 
 function ActivityRow({

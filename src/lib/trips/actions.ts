@@ -8,12 +8,14 @@ import { z } from "zod";
 import { db } from "@/db";
 import { chatMessages, travelerProfiles, trips, tripVersions } from "@/db/schema";
 import { suggestClothing } from "@/lib/ai/clothing";
-import { describeAiFailure } from "@/lib/ai/client";
+import { AiError, describeAiFailure } from "@/lib/ai/client";
 import { readTripRequest } from "@/lib/ai/intake";
 import type { TripRequestOutput } from "@/lib/ai/schemas";
 import { requireUser } from "@/lib/auth/session";
 import { isIsoDate, tripLength } from "@/lib/dates";
 import { type LatLng, placesConfigured, searchPlace } from "@/lib/places/google";
+import { RoutesError } from "@/lib/routes/google";
+import { fillMissingLegs, legPairs } from "@/lib/routes/legs";
 import { mainArea, typicalTemperatures, WeatherError } from "@/lib/weather/open-meteo";
 
 import { saveSnapshot } from "./persist";
@@ -242,3 +244,41 @@ const tidyList = (items: string[], max: number) =>
     .map((item) => item.trim())
     .filter(Boolean)
     .slice(0, max);
+
+/** In-progress travel-time fills by trip id (per server process). */
+const fillsInFlight = new Map<string, Promise<void>>();
+
+/**
+ * Looks up travel times for any legs of the itinerary that aren't cached yet (Routes API) and
+ * saves them. The page calls this after it renders with legs missing, then refreshes.
+ */
+export async function fillTravelTimes(tripId: string): Promise<{ error?: string }> {
+  const user = await requireUser(`/trips/${tripId}`);
+  const trip = await getOwnedTrip(tripId, user.id);
+  if (!trip) return { error: "Trip not found." };
+  if (trip.status !== "ready" || !placesConfigured()) return {};
+
+  try {
+    // Two tabs opening the same trip at once share one lookup (and one Claude estimate).
+    let run = fillsInFlight.get(trip.id);
+    if (!run) {
+      run = (async () => {
+        const snapshot = await loadSnapshot(trip);
+        await fillMissingLegs(legPairs(snapshot, await loadPlaces(snapshot)));
+      })().finally(() => fillsInFlight.delete(trip.id));
+      fillsInFlight.set(trip.id, run);
+    }
+    await run;
+    return {};
+  } catch (error) {
+    console.error("[routes]", error);
+    return {
+      error:
+        error instanceof RoutesError
+          ? error.message
+          : error instanceof AiError
+            ? `Couldn't estimate train and bus routes: ${error.message}`
+            : "Couldn't get some travel times. Try reloading the page.",
+    };
+  }
+}
