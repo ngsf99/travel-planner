@@ -106,6 +106,65 @@ export const TransitEstimateOutput = z.object({
 });
 export type TransitEstimateOutput = z.infer<typeof TransitEstimateOutput>;
 
+/** Stops' cost texts read into numbers for the budget. */
+export const CostParseOutput = z.object({
+  costs: z.array(
+    z.object({
+      id: z.string().describe('The id from the input, e.g. "c4"'),
+      free: z.boolean().describe("true when it costs nothing"),
+      parts: z
+        .array(
+          z.object({
+            min: z.number(),
+            max: z.number(),
+            currency: z.string().describe("ISO 4217 code, e.g. JPY, EUR"),
+            per: z
+              .enum(["person", "group"])
+              .describe('"person" for a price each traveler pays; "group" for one amount the whole party shares'),
+          }),
+        )
+        .describe("One entry per separate charge; empty if free or no amount is given"),
+    }),
+  ),
+});
+export type CostParseOutput = z.infer<typeof CostParseOutput>;
+
+const range = (what: string) => ({
+  min: z.number().describe(`Low end: ${what}`),
+  max: z.number().describe(`High end: ${what}`),
+});
+
+/** Typical costs of a trip that its stops don't price, for the budget. */
+export const ExtrasEstimateOutput = z.object({
+  currency: z.string().describe("ISO 4217 code that every amount below is in"),
+  getting_there: z.object({
+    counted: z.boolean().describe("false when the traveler's home is unknown or a stop already prices it"),
+    label: z.string().describe('Short, e.g. "Return flights from Tokyo (HND)" or "Return Shinkansen from Tokyo"'),
+    note: z.string().describe("What you assumed, or why it isn't counted"),
+    ...range("per person, both ways"),
+  }),
+  stay: z.object({
+    counted: z.boolean().describe("false when a stop already prices the accommodation or there are no nights"),
+    note: z.string().describe("Type of place, area and rooms assumed, or why it isn't counted"),
+    ...range("one night for the whole group"),
+  }),
+  transfers: z.object({
+    counted: z.boolean().describe("false when no transfer is needed or a stop already prices it"),
+    note: z.string().describe("How you assumed they get there, or why it isn't counted"),
+    ...range("arrival and departure together, whole group"),
+  }),
+  days: z.array(
+    z.object({
+      day: z.number().int().describe("Day number"),
+      getting_around: z.object(range("local transport between the stops that day, whole group")),
+      meals: z.object(range("meals and drinks not already stops in the plan, per person")),
+    }),
+  ),
+  getting_around_note: z.string().describe("How you assumed they get around"),
+  meals_note: z.string().describe("Which meals you counted and at what level"),
+});
+export type ExtrasEstimateOutput = z.infer<typeof ExtrasEstimateOutput>;
+
 const nullableText = (what: string) => z.string().nullable().describe(`${what}; null to leave unchanged`);
 
 export const EditOperation = z.discriminatedUnion("op", [

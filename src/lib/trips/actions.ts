@@ -1,12 +1,14 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
+
 import { and, desc, eq, gt } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { db } from "@/db";
-import { chatMessages, travelerProfiles, trips, tripVersions } from "@/db/schema";
+import { activities, chatMessages, travelerProfiles, trips, tripVersions } from "@/db/schema";
 import { suggestClothing } from "@/lib/ai/clothing";
 import { AiError, describeAiFailure } from "@/lib/ai/client";
 import { readTripRequest } from "@/lib/ai/intake";
@@ -16,11 +18,23 @@ import { isIsoDate, tripLength } from "@/lib/dates";
 import { type LatLng, placesConfigured, searchPlace } from "@/lib/places/google";
 import { RoutesError } from "@/lib/routes/google";
 import { fillMissingLegs, legPairs } from "@/lib/routes/legs";
+import { cachedCosts, costTexts, fillMissingCosts } from "@/lib/budget/costs";
+import { fillExtras, saveExtras } from "@/lib/budget/extras";
+import { mainCurrency } from "@/lib/budget/summary";
 import { mainArea, typicalTemperatures, WeatherError } from "@/lib/weather/open-meteo";
 
 import { saveSnapshot } from "./persist";
-import { getOwnedTrip, loadPlaces, loadSnapshot, toPromptTrip, toTripMeta } from "./queries";
-import { PACES, type Pace, type TravelerProfile, type TripWeather } from "./types";
+import { getOwnedTrip, getProfile, loadPlaces, loadSnapshot, toPromptTrip, toTripMeta } from "./queries";
+import {
+  COST_UNITS,
+  type CostBasis,
+  EXTRA_KINDS,
+  isCurrency,
+  PACES,
+  type Pace,
+  type TravelerProfile,
+  type TripWeather,
+} from "./types";
 
 const MAX_TRIP_DAYS = 21;
 
@@ -175,6 +189,7 @@ export async function saveProfile(_prev: ProfileFormState, formData: FormData): 
     food: text(formData, "food"),
     transport: text(formData, "transport", 300),
     homeAirport: text(formData, "homeAirport", 100),
+    homeCurrency: isCurrency(text(formData, "homeCurrency", 3)) ? text(formData, "homeCurrency", 3) : "USD",
     avoid: text(formData, "avoid"),
     notes: text(formData, "notes", 2000),
   };
@@ -281,4 +296,193 @@ export async function fillTravelTimes(tripId: string): Promise<{ error?: string 
             : "Couldn't get some travel times. Try reloading the page.",
     };
   }
+}
+
+const costFillsInFlight = new Map<string, Promise<void>>();
+
+/**
+ * Reads the stops' cost texts that aren't in the cache yet into numbers (one Claude call per
+ * 80 texts). The page calls this when it renders with costs pending, then refreshes.
+ */
+export async function fillCostEstimates(tripId: string): Promise<{ error?: string }> {
+  const user = await requireUser(`/trips/${tripId}`);
+  const trip = await getOwnedTrip(tripId, user.id);
+  if (!trip) return { error: "Trip not found." };
+  if (trip.status !== "ready") return {};
+
+  try {
+    let run = costFillsInFlight.get(trip.id);
+    if (!run) {
+      run = (async () => {
+        await fillMissingCosts(trip.destination, costTexts(await loadSnapshot(trip)));
+      })().finally(() => costFillsInFlight.delete(trip.id));
+      costFillsInFlight.set(trip.id, run);
+    }
+    await run;
+    return {};
+  } catch (error) {
+    console.error("[costs]", error);
+    return { error: `Couldn't read the costs in your plan: ${describeAiFailure(error)}` };
+  }
+}
+
+const BudgetInput = z.object({
+  amount: z.number().positive().max(1_000_000_000).nullable(),
+  currency: z.string().refine(isCurrency, "Pick a currency from the list."),
+});
+
+/** Sets (or, with a null amount, clears) the traveler's budget for the whole trip. */
+export async function setTripBudget(tripId: string, input: unknown): Promise<{ error?: string }> {
+  const user = await requireUser(`/trips/${tripId}`);
+  const trip = await getOwnedTrip(tripId, user.id);
+  if (!trip) return { error: "Trip not found." };
+  const parsed = BudgetInput.safeParse(input);
+  if (!parsed.success) return { error: "Enter an amount above zero." };
+
+  const { amount, currency } = parsed.data;
+  await db
+    .update(trips)
+    .set({ budgetAmount: amount, budgetCurrency: amount === null ? null : currency })
+    .where(eq(trips.id, trip.id));
+  refresh();
+  return {};
+}
+
+const extrasFillsInFlight = new Map<string, Promise<void>>();
+
+/**
+ * Estimates the trip costs the stops don't cover (getting there, stay, transfers, getting around,
+ * meals) with one Claude call. The page calls this when the trip or plan changed since the last
+ * estimate, then refreshes.
+ */
+export async function fillTripExtras(tripId: string): Promise<{ error?: string }> {
+  const user = await requireUser(`/trips/${tripId}`);
+  const trip = await getOwnedTrip(tripId, user.id);
+  if (!trip) return { error: "Trip not found." };
+  if (trip.status !== "ready") return {};
+
+  try {
+    let run = extrasFillsInFlight.get(trip.id);
+    if (!run) {
+      run = (async () => {
+        const [snapshot, profile] = await Promise.all([loadSnapshot(trip), getProfile(user.id)]);
+        const [placesById, costs] = await Promise.all([
+          loadPlaces(snapshot),
+          cachedCosts(trip.destination, costTexts(snapshot)),
+        ]);
+        const currency = mainCurrency(costs.parsed.values(), trip.extraCosts);
+        await fillExtras({ trip, profile, snapshot, placesById, currency });
+      })().finally(() => extrasFillsInFlight.delete(trip.id));
+      extrasFillsInFlight.set(trip.id, run);
+    }
+    await run;
+    return {};
+  } catch (error) {
+    console.error("[extras]", error);
+    return { error: `Couldn't estimate getting there, the stay and daily costs: ${describeAiFailure(error)}` };
+  }
+}
+
+const ESTIMATE_IDS = EXTRA_KINDS.filter((kind) => kind !== "custom") as [
+  Exclude<(typeof EXTRA_KINDS)[number], "custom">,
+  ...Exclude<(typeof EXTRA_KINDS)[number], "custom">[],
+];
+
+const BasisInput = z.object({
+  amount: z.number().min(0).max(1_000_000_000),
+  currency: z.string().refine(isCurrency, "Pick a currency from the list."),
+  per: z.enum(["person", "group"]),
+  unit: z.enum(COST_UNITS),
+});
+
+const CostChange = z.discriminatedUnion("type", [
+  // The traveler's own number for an estimate; null takes it out of the total.
+  z.object({ type: z.literal("override"), id: z.enum(ESTIMATE_IDS), basis: BasisInput.nullable() }),
+  // Back to the estimate.
+  z.object({ type: z.literal("reset"), id: z.enum(ESTIMATE_IDS) }),
+  // Add (id null) or change one of the traveler's own items.
+  z.object({
+    type: z.literal("item"),
+    id: z.string().max(40).nullable(),
+    label: z.string().trim().min(1).max(80),
+    basis: BasisInput,
+  }),
+  z.object({ type: z.literal("remove_item"), id: z.string().max(40) }),
+  z.object({ type: z.literal("buffer"), percent: z.number().int().min(0).max(50) }),
+]);
+
+const MAX_ITEMS = 40;
+
+const toBasis = (input: z.infer<typeof BasisInput>): CostBasis => ({
+  amount: { min: input.amount, max: input.amount },
+  currency: input.currency,
+  per: input.per,
+  unit: input.unit,
+});
+
+/** Changes the traveler's side of the trip costs: their own numbers, their own items, the buffer. */
+export async function updateTripCosts(tripId: string, input: unknown): Promise<{ error?: string }> {
+  const user = await requireUser(`/trips/${tripId}`);
+  const trip = await getOwnedTrip(tripId, user.id);
+  if (!trip) return { error: "Trip not found." };
+  const parsed = CostChange.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the amount and try again." };
+
+  const change = parsed.data;
+  const current = trip.extraCosts ?? {};
+  switch (change.type) {
+    case "override":
+      await saveExtras(trip.id, {
+        overrides: { ...current.overrides, [change.id]: { basis: change.basis && toBasis(change.basis) } },
+      });
+      break;
+    case "reset": {
+      const overrides = { ...current.overrides };
+      delete overrides[change.id];
+      await saveExtras(trip.id, { overrides });
+      break;
+    }
+    case "item": {
+      const items = current.items ?? [];
+      const item = { id: change.id ?? randomUUID().slice(0, 8), label: change.label, basis: toBasis(change.basis) };
+      const exists = items.some((i) => i.id === item.id);
+      if (!exists && items.length >= MAX_ITEMS) return { error: `You can add up to ${MAX_ITEMS} items.` };
+      await saveExtras(trip.id, { items: exists ? items.map((i) => (i.id === item.id ? item : i)) : [...items, item] });
+      break;
+    }
+    case "remove_item":
+      await saveExtras(trip.id, { items: (current.items ?? []).filter((i) => i.id !== change.id) });
+      break;
+    case "buffer":
+      await saveExtras(trip.id, { bufferPercent: change.percent });
+      break;
+  }
+  refresh();
+  return {};
+}
+
+const StopCostInput = z.object({ activityId: z.string().uuid(), text: z.string().trim().max(120) });
+
+/**
+ * Sets a stop's price note to the traveler's own ("¥2,500 pp", "€30 for both"); empty clears it.
+ * It's read into numbers like any other cost note.
+ */
+export async function setStopCost(tripId: string, input: unknown): Promise<{ error?: string }> {
+  const user = await requireUser(`/trips/${tripId}`);
+  const trip = await getOwnedTrip(tripId, user.id);
+  if (!trip) return { error: "Trip not found." };
+  const parsed = StopCostInput.safeParse(input);
+  if (!parsed.success) return { error: "Keep the price under 120 characters." };
+
+  const { activityId, text: costText } = parsed.data;
+  const [updated] = await db
+    .update(activities)
+    .set({ costEstimate: costText || null })
+    .where(and(eq(activities.id, activityId), eq(activities.tripId, trip.id)))
+    .returning({ id: activities.id });
+  if (!updated) return { error: "That stop isn't in this trip any more." };
+  // A new updatedAt so the page reads the new price even if another one is still pending.
+  await db.update(trips).set({ updatedAt: new Date() }).where(eq(trips.id, trip.id));
+  refresh();
+  return {};
 }

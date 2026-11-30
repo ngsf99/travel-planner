@@ -5,6 +5,10 @@ import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
 import { activities, chatMessages, places, travelerProfiles, tripDays, trips } from "@/db/schema";
 import type { TripForPrompt } from "@/lib/ai/prompts";
+import { cachedCosts, costTexts } from "@/lib/budget/costs";
+import { extrasKeys, extrasStale } from "@/lib/budget/extras";
+import { ratesFrom } from "@/lib/budget/rates";
+import { mainCurrency, summarizeBudget } from "@/lib/budget/summary";
 import { cachedLegs, legPairs, transitUnavailable } from "@/lib/routes/legs";
 
 import {
@@ -202,7 +206,26 @@ export async function getTripWorkspace(tripId: string, userId: string) {
   const [snapshot, messages] = await Promise.all([loadSnapshot(trip), loadChat(trip.id)]);
   const placesById = await loadPlaces(snapshot);
   const pairs = legPairs(snapshot, placesById);
-  const travel = await cachedLegs(pairs);
+  const [travel, costs, profile] = await Promise.all([
+    cachedLegs(pairs),
+    cachedCosts(trip.destination, costTexts(snapshot)),
+    getProfile(userId),
+  ]);
+  const currency = mainCurrency(costs.parsed.values(), trip.extraCosts);
+  const extrasPending = trip.status === "ready" && extrasStale(trip.extraCosts, extrasKeys(trip, profile, snapshot));
+  const budget = summarizeBudget({
+    snapshot,
+    parsed: costs.parsed,
+    pending: costs.missing.length,
+    travelers: trip.travelers,
+    currency,
+    rates: currency ? await ratesFrom(currency) : null,
+    homeCurrency: profile.homeCurrency,
+    target:
+      trip.budgetAmount !== null && trip.budgetCurrency ? { amount: trip.budgetAmount, currency: trip.budgetCurrency } : null,
+    extras: trip.extraCosts,
+    extrasPending,
+  });
   return {
     trip: toTripMeta(trip),
     statusMessage: trip.statusMessage,
@@ -213,5 +236,7 @@ export async function getTripWorkspace(tripId: string, userId: string) {
     travelMissing: travel.missing,
     /** True for trips in Japan, where Google's API has no train or bus routes. */
     noTransitData: pairs.some(transitUnavailable),
+    budget,
+    homeCurrency: profile.homeCurrency,
   };
 }

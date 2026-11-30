@@ -4,7 +4,7 @@ import { Check, LoaderCircle } from "lucide-react";
 import { useActionState } from "react";
 
 import { type ProfileFormState, saveProfile } from "@/lib/trips/actions";
-import { PACES, type TravelerProfile } from "@/lib/trips/types";
+import { CURRENCIES, PACES, type TravelerProfile } from "@/lib/trips/types";
 
 const paceCopy: Record<(typeof PACES)[number], string> = {
   relaxed: "About 3 stops a day",
@@ -44,6 +44,16 @@ export function ProfileForm({ profile }: { profile: TravelerProfile }) {
       </Section>
 
       <Section title="Budget and taste">
+        <Field label="Home currency" htmlFor="homeCurrency">
+          <select id="homeCurrency" name="homeCurrency" defaultValue={profile.homeCurrency} className="input w-32">
+            {CURRENCIES.map((code) => (
+              <option key={code} value={code}>
+                {code}
+              </option>
+            ))}
+          </select>
+          <p className="hint">Trip budgets are also shown in this currency.</p>
+        </Field>
         <Field label="Daily budget" htmlFor="dailyBudget">
           <input
             id="dailyBudget"

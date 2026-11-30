@@ -17,6 +17,7 @@ import {
   TRIP_STATUSES,
   type ItinerarySnapshot,
   type TripBrief,
+  type TripExtras,
   type TripWeather,
 } from "@/lib/trips/types";
 
@@ -51,6 +52,11 @@ export const trips = pgTable(
     // Destination center from Places, used to bias place searches and center the map.
     centerLat: doublePrecision("center_lat"),
     centerLng: doublePrecision("center_lng"),
+    // The traveler's budget for the whole trip (optional).
+    budgetAmount: doublePrecision("budget_amount"),
+    budgetCurrency: text("budget_currency"),
+    // Costs outside the stops (flights, stay, meals...): Claude's estimates, the traveler's own numbers, a buffer.
+    extraCosts: jsonb("extra_costs").$type<TripExtras>(),
     // Typical temperatures and clothing advice, worked out the first time the planned trip is opened.
     weather: jsonb("weather").$type<TripWeather>(),
     ...timestamps,

@@ -15,6 +15,7 @@ import {
   Info,
   Lightbulb,
   LoaderCircle,
+  Pencil,
   Ship,
   Star,
   TrainFront,
@@ -22,10 +23,13 @@ import {
   TramFront,
   Wallet,
 } from "lucide-react";
-import { Fragment, useEffect, useRef } from "react";
+import { Fragment, useEffect, useRef, useState, useTransition } from "react";
 
 import { normalizeTime } from "@/lib/dates";
+import { formatMoneyRange } from "@/lib/money";
+import { setStopCost } from "@/lib/trips/actions";
 import type {
+  Money,
   PlaceInfo,
   SnapshotActivity,
   SnapshotDay,
@@ -39,6 +43,7 @@ import type {
 import { CATEGORY } from "./category";
 
 type Props = {
+  tripId: string;
   day: SnapshotDay;
   places: Record<string, PlaceInfo>;
   numbers: Map<string, number>;
@@ -48,11 +53,24 @@ type Props = {
   travelStatus: string | null;
   /** Japan: Google's API has no train or bus routes there (transit is Claude's estimate). */
   noTransitData: boolean;
+  /** Estimated spend per person that day (stops, meals, getting around), once costs are known. */
+  dayCost?: { currency: string; perPerson?: Money };
   focusId: string | null;
   onFocus: (id: string) => void;
 };
 
-export function DayTimeline({ day, places, numbers, travel, travelStatus, noTransitData, focusId, onFocus }: Props) {
+export function DayTimeline({
+  tripId,
+  day,
+  places,
+  numbers,
+  travel,
+  travelStatus,
+  noTransitData,
+  dayCost,
+  focusId,
+  onFocus,
+}: Props) {
   const count = day.activities.length;
   const byId = new Map(day.activities.map((a) => [a.id, a]));
   return (
@@ -69,9 +87,16 @@ export function DayTimeline({ day, places, numbers, travel, travelStatus, noTran
             travelStatus && <p className="mt-1.5 text-xs text-warning">{travelStatus}</p>
           )}
         </div>
-        <span className="badge shrink-0 tabular-nums">
-          {count} stop{count === 1 ? "" : "s"}
-        </span>
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <span className="badge tabular-nums">
+            {count} stop{count === 1 ? "" : "s"}
+          </span>
+          {dayCost?.perPerson && dayCost.perPerson.max > 0 && (
+            <span className="text-xs text-fg-subtle tabular-nums" title="Estimated spend per person: stops, meals and getting around">
+              ≈ {formatMoneyRange(dayCost.perPerson, dayCost.currency)} pp
+            </span>
+          )}
+        </div>
       </div>
 
       {count === 0 ? (
@@ -94,6 +119,7 @@ export function DayTimeline({ day, places, numbers, travel, travelStatus, noTran
                   />
                 )}
                 <ActivityRow
+                  tripId={tripId}
                   activity={activity}
                   place={activity.placeId ? places[activity.placeId] : undefined}
                   number={numbers.get(activity.id)}
@@ -336,12 +362,14 @@ function formatKm(meters: number): string {
 }
 
 function ActivityRow({
+  tripId,
   activity,
   place,
   number,
   focused,
   onFocus,
 }: {
+  tripId: string;
   activity: SnapshotActivity;
   place?: PlaceInfo;
   number?: number;
@@ -393,14 +421,8 @@ function ActivityRow({
           </p>
         )}
 
-        {(activity.costEstimate || place) && (
-          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-fg-muted">
-            {activity.costEstimate && (
-              <span className="flex items-center gap-1">
-                <Wallet className="size-3.5" aria-hidden />
-                {activity.costEstimate}
-              </span>
-            )}
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-fg-muted">
+            <StopPrice key={activity.costEstimate ?? ""} tripId={tripId} activity={activity} />
             {place?.rating != null && (
               <span className="flex items-center gap-1 tabular-nums">
                 <Star className="size-3.5 fill-current text-warning" aria-hidden />
@@ -431,8 +453,7 @@ function ActivityRow({
                 </ul>
               </details>
             )}
-          </div>
-        )}
+        </div>
       </div>
 
       {place?.photoName && (
@@ -444,5 +465,84 @@ function ActivityRow({
         />
       )}
     </li>
+  );
+}
+
+/**
+ * A stop's price note, with the traveler's own price on demand ("¥2,500 pp", "€30 for both").
+ * Saved as the stop's cost note and read into the budget like the planner's.
+ */
+function StopPrice({ tripId, activity }: { tripId: string; activity: SnapshotActivity }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(activity.costEstimate ?? "");
+  const [error, setError] = useState<string | null>(null);
+  const [saving, startSaving] = useTransition();
+
+  function open(e: React.MouseEvent) {
+    e.stopPropagation();
+    setValue(activity.costEstimate ?? "");
+    setError(null);
+    setEditing(true);
+  }
+
+  if (!editing) {
+    return activity.costEstimate ? (
+      <span className="flex items-center gap-1">
+        <Wallet className="size-3.5" aria-hidden />
+        {activity.costEstimate}
+        <button
+          type="button"
+          onClick={open}
+          aria-label={`Edit the price of ${activity.title}`}
+          title="Edit price"
+          className="rounded-full p-1 text-fg-subtle transition-colors hover:bg-surface-muted hover:text-fg"
+        >
+          <Pencil className="size-3" aria-hidden />
+        </button>
+      </span>
+    ) : (
+      <button type="button" onClick={open} className="link-muted flex items-center gap-1 text-xs">
+        <Wallet className="size-3.5" aria-hidden /> Add price
+      </button>
+    );
+  }
+
+  return (
+    <form
+      className="flex w-full flex-wrap items-center gap-2"
+      onClick={(e) => e.stopPropagation()}
+      onSubmit={(e) => {
+        e.preventDefault();
+        setError(null);
+        startSaving(async () => {
+          const result = await setStopCost(tripId, { activityId: activity.id, text: value });
+          if (result.error) setError(result.error);
+          else setEditing(false);
+        });
+      }}
+    >
+      <input
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => e.key === "Escape" && setEditing(false)}
+        aria-label={`Price of ${activity.title}`}
+        placeholder="e.g. ¥2,500 pp, €30 for both, Free"
+        maxLength={120}
+        className="input h-8 w-60 max-w-full text-xs"
+        autoFocus
+      />
+      <button type="submit" disabled={saving} className="btn btn-primary btn-sm">
+        {saving && <LoaderCircle className="size-3.5 animate-spin" aria-hidden />}
+        Save
+      </button>
+      <button type="button" disabled={saving} onClick={() => setEditing(false)} className="btn btn-ghost btn-sm">
+        Cancel
+      </button>
+      {error && (
+        <p role="alert" className="w-full text-xs text-danger">
+          {error}
+        </p>
+      )}
+    </form>
   );
 }

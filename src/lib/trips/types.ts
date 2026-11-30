@@ -25,6 +25,14 @@ export type TripBrief = {
   notes: string;
 };
 
+/** Currencies the app can convert between (Frankfurter: European Central Bank daily rates). */
+export const CURRENCIES = [
+  ...["AUD", "BRL", "CAD", "CHF", "CNY", "CZK", "DKK", "EUR", "GBP", "HKD"],
+  ...["HUF", "IDR", "ILS", "INR", "ISK", "JPY", "KRW", "MXN", "MYR", "NOK"],
+  ...["NZD", "PHP", "PLN", "RON", "SEK", "SGD", "THB", "TRY", "USD", "ZAR"],
+];
+export const isCurrency = (value: string) => CURRENCIES.includes(value);
+
 export const PACES = ["relaxed", "balanced", "packed"] as const;
 export type Pace = (typeof PACES)[number];
 
@@ -37,6 +45,8 @@ export type TravelerProfile = {
   food: string;
   transport: string;
   homeAirport: string;
+  /** Budget totals are also shown in this currency. */
+  homeCurrency: string;
   avoid: string;
   notes: string;
 };
@@ -50,6 +60,7 @@ export const EMPTY_PROFILE: TravelerProfile = {
   food: "",
   transport: "",
   homeAirport: "",
+  homeCurrency: "USD",
   avoid: "",
   notes: "",
 };
@@ -155,6 +166,100 @@ export type TravelLeg = {
   fastestMinutes: number | null;
   /** The route line to draw on the map (the first option's), as an encoded polyline. */
   polyline: string | null;
+};
+
+/** One charge read from a stop's cost text, e.g. "€3 pp" or "~€40-50 taxi". */
+export type CostPart = { min: number; max: number; currency: string; per: "person" | "group" };
+/** A stop's cost text as numbers. No parts and not free means the text gave no amount. */
+export type ParsedCost = { free: boolean; parts: CostPart[] };
+
+export type Money = { min: number; max: number };
+
+/** Trip costs outside the stops. Claude estimates all but "custom", which the traveler adds. */
+export const EXTRA_KINDS = ["getting_there", "stay", "transfers", "getting_around", "meals", "custom"] as const;
+export type ExtraKind = (typeof EXTRA_KINDS)[number];
+
+export const COST_UNITS = ["trip", "day", "night"] as const;
+export type CostUnit = (typeof COST_UNITS)[number];
+
+/** An amount and what it covers: each traveler or the whole group, for the trip, each day or each night. */
+export type CostBasis = { amount: Money; currency: string; per: "person" | "group"; unit: CostUnit };
+
+/** Claude's estimate for one kind of trip cost, replaced whenever the trip or plan changes. */
+export type ExtraEstimate = {
+  id: Exclude<ExtraKind, "custom">;
+  label: string;
+  /** What the estimate assumed, or why it isn't counted. */
+  note: string;
+  /** null when it isn't counted: the origin is unknown, or the plan already prices it. */
+  basis: CostBasis | null;
+  /** Amounts that differ by day (meals, getting around), used instead of amount × days. */
+  days?: { dayNumber: number; amount: Money }[];
+};
+
+/** A cost the traveler added themselves ("Spa", "Souvenirs"). */
+export type ExtraItem = { id: string; label: string; basis: CostBasis };
+
+/** Stored on the trip (trips.extra_costs). */
+export type TripExtras = {
+  /** What the estimates were based on; they're redone when either changes. */
+  tripKey?: string;
+  planKey?: string;
+  estimates?: ExtraEstimate[];
+  /** The traveler's own number for an estimate, by its id; a null basis takes it out of the total. */
+  overrides?: Record<string, { basis: CostBasis | null }>;
+  items?: ExtraItem[];
+  /** Added on top of everything for surprises, in percent. */
+  bufferPercent?: number;
+};
+
+/** One trip cost line as the budget card shows it. */
+export type ExtraLine = {
+  id: string;
+  kind: ExtraKind;
+  label: string;
+  note: string | null;
+  basis: CostBasis | null;
+  source: "estimate" | "you";
+  /** The traveler took it out of the total. */
+  off: boolean;
+  /** Claude's estimate, kept when the traveler overrides it so they can go back to it. */
+  estimate: ExtraEstimate | null;
+  /** Whole group, in the trip currency; null when not counted or it can't be converted. */
+  total: Money | null;
+};
+
+/** Estimated spend for the whole trip, in the trip's main currency. */
+export type BudgetSummary = {
+  /** The currency most of the plan's prices are in; null until there are any. */
+  currency: string | null;
+  travelers: number;
+  /** Everything (stops, trip costs, buffer) for the whole group, and the same divided by travelers. */
+  total: Money;
+  perPerson: Money;
+  /** The stops in the plan, whole group. */
+  stops: Money;
+  extras: ExtraLine[];
+  buffer: { percent: number; total: Money };
+  /** Stops plus that day's meals and getting around, per person. */
+  byDay: { dayNumber: number; perPerson: Money }[];
+  /** The stops only, whole group. */
+  byCategory: { category: ActivityCategory; total: Money }[];
+  /** Stop counts: with a price, free, and with no usable price. */
+  priced: number;
+  free: number;
+  unpriced: number;
+  /** Stops whose cost text hasn't been read yet. */
+  pending: number;
+  /** True while the trip costs need (re-)estimating. */
+  extrasPending: boolean;
+  nights: number;
+  /** 1 unit of the trip currency in the traveler's home currency (null if same or unavailable). */
+  home: { currency: string; rate: number } | null;
+  /** The traveler's budget for the trip, and the same in the trip currency when it can be converted. */
+  target: { amount: number; currency: string; inTripCurrency: number | null } | null;
+  /** Date of the exchange rates used, if any. */
+  ratesDate: string | null;
 };
 
 export type TripMeta = {

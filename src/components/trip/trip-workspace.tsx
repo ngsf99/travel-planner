@@ -1,16 +1,25 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useMemo, useState } from "react";
 
 import { formatDay } from "@/lib/dates";
-import { fillTravelTimes } from "@/lib/trips/actions";
-import type { ChatMessageView, ItinerarySnapshot, PlaceInfo, TravelLeg, TripMeta } from "@/lib/trips/types";
+import { fillCostEstimates, fillTravelTimes, fillTripExtras } from "@/lib/trips/actions";
+import type {
+  BudgetSummary,
+  ChatMessageView,
+  ItinerarySnapshot,
+  PlaceInfo,
+  TravelLeg,
+  TripMeta,
+} from "@/lib/trips/types";
+
+import { BudgetCard } from "./budget-card";
 
 import { ChatPanel } from "./chat-panel";
 import { DayMap, type MapPoint, type MapRoute } from "./day-map";
 import { DayTimeline } from "./day-timeline";
 import { GeneratePanel } from "./generate-panel";
+import { useBackgroundFill } from "./use-background-fill";
 import { WeatherCard } from "./weather-card";
 
 type Props = {
@@ -22,7 +31,13 @@ type Props = {
   travel: Record<string, TravelLeg>;
   travelMissing: number;
   noTransitData: boolean;
+  budget: BudgetSummary;
+  homeCurrency: string;
 };
+
+const TRAVEL_OFFLINE = "Couldn't get travel times. Check your connection and reload.";
+const COSTS_OFFLINE = "Couldn't read the costs in your plan. Check your connection and reload.";
+const EXTRAS_OFFLINE = "Couldn't estimate getting there, the stay and daily costs. Check your connection and reload.";
 
 export function TripWorkspace({
   trip,
@@ -33,10 +48,14 @@ export function TripWorkspace({
   travel,
   travelMissing,
   noTransitData,
+  budget,
+  homeCurrency,
 }: Props) {
   const [selectedDay, setSelectedDay] = useState(1);
   const [focusId, setFocusId] = useState<string | null>(null);
-  const travelStatus = useTravelFill(trip, travelMissing);
+  const travelStatus = useBackgroundFill(trip, travelMissing, fillTravelTimes, TRAVEL_OFFLINE);
+  const budgetStatus = useBackgroundFill(trip, budget.pending, fillCostEstimates, COSTS_OFFLINE);
+  const extrasStatus = useBackgroundFill(trip, budget.extrasPending ? 1 : 0, fillTripExtras, EXTRAS_OFFLINE);
 
   const day = snapshot.days.find((d) => d.dayNumber === selectedDay) ?? snapshot.days[0];
 
@@ -80,6 +99,13 @@ export function TripWorkspace({
     <div className="split-view mt-6">
       <section aria-label="Itinerary" className="min-w-0 space-y-4">
         <WeatherCard tripId={trip.id} initial={trip.weather} />
+        <BudgetCard
+          tripId={trip.id}
+          budget={budget}
+          status={budgetStatus}
+          extrasStatus={extrasStatus}
+          homeCurrency={homeCurrency}
+        />
 
         <div role="tablist" aria-label="Days" className="segmented">
           {snapshot.days.map((d) => (
@@ -101,12 +127,18 @@ export function TripWorkspace({
         </div>
 
         <DayTimeline
+          tripId={trip.id}
           day={day}
           places={places}
           numbers={numbers}
           travel={travel}
           travelStatus={travelStatus}
           noTransitData={noTransitData}
+          dayCost={
+            budget.currency
+              ? { currency: budget.currency, perPerson: budget.byDay.find((d) => d.dayNumber === day.dayNumber)?.perPerson }
+              : undefined
+          }
           focusId={focusId}
           onFocus={setFocusId}
         />
@@ -125,35 +157,4 @@ export function TripWorkspace({
       </aside>
     </div>
   );
-}
-
-/**
- * When the page arrives with travel legs missing from the cache, fetch them once in the
- * background, then refresh to show them. Returns "loading", an error message, or null.
- */
-function useTravelFill(trip: TripMeta, missing: number): string | null {
-  const router = useRouter();
-  const [, startRefresh] = useTransition();
-  const [settled, setSettled] = useState<{ key: string; error: string | null } | null>(null);
-  const attempted = useRef<string | null>(null);
-
-  // A new key after each edit (updatedAt) or each partial fill (missing), so it never loops on a failure.
-  const key = `${trip.updatedAt}:${missing}`;
-  const active = trip.status === "ready" && missing > 0 && settled?.key !== key;
-
-  useEffect(() => {
-    if (!active || attempted.current === key) return;
-    attempted.current = key;
-    void fillTravelTimes(trip.id)
-      .catch(() => ({ error: "Couldn't get travel times. Check your connection and reload." }))
-      .then((result) => {
-        startRefresh(() => {
-          router.refresh();
-          setSettled({ key, error: result.error ?? null });
-        });
-      });
-  }, [active, key, trip.id, router]);
-
-  if (active) return "loading";
-  return settled?.key === key ? settled.error : null;
 }
