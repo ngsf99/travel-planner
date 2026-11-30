@@ -100,7 +100,7 @@ export async function loadSnapshot(trip: Pick<TripRow, "id" | "summary">): Promi
   return { summary: trip.summary, days };
 }
 
-async function loadPlaces(snapshot: ItinerarySnapshot): Promise<Record<string, PlaceInfo>> {
+export async function loadPlaces(snapshot: ItinerarySnapshot): Promise<Record<string, PlaceInfo>> {
   const ids = [
     ...new Set(snapshot.days.flatMap((d) => d.activities.map((a) => a.placeId)).filter((id) => id !== null)),
   ];
@@ -176,6 +176,10 @@ export function toTripMeta(row: TripRow): TripMeta {
     status: row.status,
     centerLat: row.centerLat,
     centerLng: row.centerLng,
+    weather:
+      row.weather && row.weather.startDate === row.startDate && row.weather.endDate === row.endDate
+        ? row.weather
+        : null,
     updatedAt: row.updatedAt.toISOString(),
   };
 }

@@ -94,6 +94,21 @@ export type PlaceInfo = {
   openingHours: string[];
 };
 
+/** Typical temperatures for a trip's dates (multi-year averages, not a forecast) and what to wear. */
+export type TripWeather = {
+  /** The trip dates this was worked out for. It's redone if the trip's dates change. */
+  startDate: string;
+  endDate: string;
+  /** The calendar window that was averaged: the trip dates, widened to at least a week. */
+  windowStart: string;
+  windowEnd: string;
+  avgHighC: number;
+  avgLowC: number;
+  /** How many past years went into the average. */
+  years: number;
+  clothing: { summary: string; wear: string[]; tips: string[] };
+};
+
 export type TripMeta = {
   id: string;
   title: string;
@@ -105,6 +120,8 @@ export type TripMeta = {
   status: TripStatus;
   centerLat: number | null;
   centerLng: number | null;
+  /** Null until worked out, or when it was worked out for different dates. */
+  weather: TripWeather | null;
   updatedAt: string; // ISO
 };
 
