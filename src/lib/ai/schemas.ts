@@ -77,6 +77,35 @@ export const ClothingOutput = z.object({
 });
 export type ClothingOutput = z.infer<typeof ClothingOutput>;
 
+/** Claude's estimate of public transport routes in Japan, where Google's Routes API has no transit data. */
+export const TransitEstimateOutput = z.object({
+  legs: z.array(
+    z.object({
+      id: z.string().describe('The leg id from the input, e.g. "l3"'),
+      possible: z
+        .boolean()
+        .describe("false when public transport makes no sense here or you don't know a real line for it"),
+      total_minutes: z.number().int().describe("Door to door, including walks and a typical wait; 0 if not possible"),
+      steps: z
+        .array(
+          z.object({
+            kind: z.enum(["walk", "ride"]),
+            minutes: z.number().int(),
+            vehicle: z.enum(["bus", "train", "subway", "tram", "ferry", "other"]).describe('Ride type; "other" for walks'),
+            line: z.string().describe('Short label as on signs, e.g. "JR", "Keihan", "Karasuma", "206"; empty for walks'),
+            line_name: z.string().describe('Full English line name, e.g. "JR Nara Line"; empty for walks'),
+            from: z.string().describe("Station or stop where the ride starts; empty for walks"),
+            to: z.string().describe("Station or stop where the ride ends; empty for walks"),
+            headsign: z.string().describe("Direction or terminal if known, else empty"),
+            stops: z.number().int().describe("Number of stops if fairly sure, else 0"),
+          }),
+        )
+        .describe("Walks and rides in order; empty if not possible"),
+    }),
+  ),
+});
+export type TransitEstimateOutput = z.infer<typeof TransitEstimateOutput>;
+
 const nullableText = (what: string) => z.string().nullable().describe(`${what}; null to leave unchanged`);
 
 export const EditOperation = z.discriminatedUnion("op", [

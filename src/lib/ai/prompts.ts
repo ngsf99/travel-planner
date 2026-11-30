@@ -70,6 +70,35 @@ Rules:
 - Only temperatures and the plan matter here. Don't mention rain, forecasts or how many of each item to pack.
 - Plain text, no emojis.`;
 
+export const TRANSIT_SYSTEM = `You estimate public transport routes in Japan for a trip-planning app, the way Google Maps' transit directions would show them. Google's routing API has no Japanese transit data, so your estimate fills the gap. The app labels it as an estimate and links to Google Maps for live times.
+
+For each leg you get the start and end places (name, address, coordinates) and roughly when the traveler sets off.
+
+Rules:
+- Suggest the route Google Maps would most likely show first: usually the fastest sensible option with few transfers. Use trains, subways, buses (for example Kyoto City Bus) or trams, whichever fits. Prefer well-known, frequent lines.
+- Steps go in order: the walk to the first station or stop, each ride, any walk between rides, then the walk to the destination. Leave out walks under 1 minute.
+- For rides, use English names as signed in Japan: line is the short label (e.g. "JR", "Keihan", "Karasuma", "206"), line_name the full name (e.g. "JR Nara Line", "Keihan Main Line", "Kyoto City Bus 206"), and from/to the station or stop names (e.g. "Inari", "Tofukuji", "Gion-Shijo"). Give the direction (headsign) and number of stops when you're fairly sure.
+- Minutes are realistic for that time of day: riding time per ride, walking time per walk. total_minutes is door to door, including walks and a typical wait.
+- Set possible to false, with empty steps, when walking or a taxi is clearly the better way, when there's no useful service, or when you don't know a real line for the trip. Never invent a line or station.
+- Return exactly one entry for every leg id.`;
+
+export type TransitLegInput = {
+  id: string;
+  from: { name: string; address: string | null; lat: number; lng: number };
+  to: { name: string; address: string | null; lat: number; lng: number };
+  /** e.g. "Fri around 14:00" */
+  setsOff: string;
+};
+
+export function buildTransitMessage(legs: TransitLegInput[]): string {
+  const place = (p: TransitLegInput["from"]) =>
+    `${p.name}${p.address ? `, ${p.address}` : ""} (${p.lat.toFixed(5)}, ${p.lng.toFixed(5)})`;
+  const body = legs
+    .map((leg) => `id: ${leg.id}\nfrom: ${place(leg.from)}\nto: ${place(leg.to)}\nsets off: ${leg.setsOff}`)
+    .join("\n\n");
+  return `<legs>\n${body}\n</legs>`;
+}
+
 export type ClothingInput = {
   trip: TripForPrompt;
   avgHighC: number;
