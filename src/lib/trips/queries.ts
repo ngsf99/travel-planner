@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { activities, chatMessages, places, travelerProfiles, tripDays, trips } from "@/db/schema";
 import type { TripForPrompt } from "@/lib/ai/prompts";
 import { cachedCosts, costTexts } from "@/lib/budget/costs";
+import { extrasKeys, extrasStale } from "@/lib/budget/extras";
 import { ratesFrom } from "@/lib/budget/rates";
 import { mainCurrency, summarizeBudget } from "@/lib/budget/summary";
 import { cachedLegs, legPairs, transitUnavailable } from "@/lib/routes/legs";
@@ -210,7 +211,8 @@ export async function getTripWorkspace(tripId: string, userId: string) {
     cachedCosts(trip.destination, costTexts(snapshot)),
     getProfile(userId),
   ]);
-  const currency = mainCurrency(costs.parsed.values());
+  const currency = mainCurrency(costs.parsed.values(), trip.extraCosts);
+  const extrasPending = trip.status === "ready" && extrasStale(trip.extraCosts, extrasKeys(trip, profile, snapshot));
   const budget = summarizeBudget({
     snapshot,
     parsed: costs.parsed,
@@ -221,6 +223,8 @@ export async function getTripWorkspace(tripId: string, userId: string) {
     homeCurrency: profile.homeCurrency,
     target:
       trip.budgetAmount !== null && trip.budgetCurrency ? { amount: trip.budgetAmount, currency: trip.budgetCurrency } : null,
+    extras: trip.extraCosts,
+    extrasPending,
   });
   return {
     trip: toTripMeta(trip),
