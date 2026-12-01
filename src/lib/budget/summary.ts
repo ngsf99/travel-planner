@@ -139,6 +139,7 @@ export function summarizeBudget(input: Input): BudgetSummary {
   const byCategory = new Map<ActivityCategory, Money>();
   const stopGuesses: BudgetSummary["stopGuesses"] = {};
   const stopDay = new Map<string, number>();
+  const stopTotals: Record<string, Money> = {};
   let priced = 0;
   let free = 0;
   let unpriced = 0;
@@ -162,6 +163,7 @@ export function summarizeBudget(input: Input): BudgetSummary {
         if (paysCash) cashStops.push(activity.id);
         priced++;
         const total = spend(amount, booking.basis.currency);
+        stopTotals[activity.id] = total;
         dayTotal = add(dayTotal, total);
         byCategory.set(activity.category, add(byCategory.get(activity.category) ?? ZERO, total));
         continue;
@@ -214,6 +216,7 @@ export function summarizeBudget(input: Input): BudgetSummary {
       }
       if (isGuess) estimated++;
       else priced++;
+      stopTotals[activity.id] = stop;
       if (paysCash) {
         cashStops.push(activity.id);
         addTo(cashByDay, day.dayNumber, stop);
@@ -365,6 +368,7 @@ export function summarizeBudget(input: Input): BudgetSummary {
     cardFee,
     estimated,
     stopGuesses,
+    stopTotals,
     stopsPending: input.stopsPending,
     payments: {
       booked: bookedSum,

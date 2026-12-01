@@ -1,14 +1,18 @@
 // Pure spending maths: what's been spent against the estimate, and who owes whom. No I/O.
 
-import type {
-  ActivityCategory,
-  BudgetSummary,
-  Expense,
-  ExpenseCategory,
-  ExtraKind,
-  Money,
-  Person,
-  SpendingSummary,
+import {
+  type ActivityCategory,
+  type BudgetSummary,
+  type CostBasis,
+  type Expense,
+  type ExpenseCategory,
+  type ExtraKind,
+  LIMIT_KEYS,
+  type LimitCheck,
+  type LimitKey,
+  type Money,
+  type Person,
+  type SpendingSummary,
 } from "@/lib/trips/types";
 
 import type { Rates } from "./rates";
@@ -63,13 +67,14 @@ type Input = {
   rates: Rates | null;
   /** Each stop's category, for bookings of stops. */
   stopCategories: Record<string, ActivityCategory>;
+  limits: Partial<Record<LimitKey, CostBasis>>;
 };
 
 /**
  * Spent so far (logged expenses plus what's paid on bookings) by day and by category against the
  * estimate, and each adult's balance with the fewest payments that settle everyone up.
  */
-export function summarizeSpending({ budget, expenses, people, rates, stopCategories }: Input): SpendingSummary | null {
+export function summarizeSpending({ budget, expenses, people, rates, stopCategories, limits }: Input): SpendingSummary | null {
   const currency = budget.currency;
   if (!currency) return null;
   const toMain = (amount: number, from: string): number | null => {
@@ -144,23 +149,76 @@ export function summarizeSpending({ budget, expenses, people, rates, stopCategor
     return { personId, paid: p, share: s, balance: p - s };
   });
 
+  const days = budget.byDay.map(({ dayNumber, perPerson }) => ({
+    dayNumber,
+    spent: byDay.get(dayNumber) ?? 0,
+    estimate: { min: perPerson.min * budget.travelers, max: perPerson.max * budget.travelers },
+  }));
+  const categories = (["food", "transport", "tickets", "shopping", "stay", "other"] as const).map((category) => ({
+    category,
+    spent: byCategory.get(category) ?? 0,
+    estimate: estimates.get(category) ?? ZERO,
+  }));
+
+  // Limits, in the trip currency for the whole group.
+  const checks: LimitCheck[] = [];
+  const dayLimits: Record<number, "may" | "over"> = {};
+  for (const key of LIMIT_KEYS) {
+    const basis = limits[key];
+    if (!basis) continue;
+    const amount = toMain(basis.amount.max, basis.currency);
+    if (amount === null) continue;
+    const perUnit = amount * (basis.per === "person" ? budget.travelers : 1);
+    if (key === "daily") {
+      const overDays = days.filter((d) => d.estimate.max > perUnit);
+      for (const d of overDays) dayLimits[d.dayNumber] = d.estimate.min > perUnit ? "over" : "may";
+      const spentDays = days.filter((d) => d.spent > perUnit);
+      for (const d of spentDays) dayLimits[d.dayNumber] = "over";
+      checks.push({
+        key,
+        basis,
+        limit: perUnit,
+        estimate: {
+          level: overDays.some((d) => d.estimate.min > perUnit) ? "over" : overDays.length ? "may" : "ok",
+          overBy: Math.max(0, ...overDays.map((d) => d.estimate.max - perUnit)),
+          days: overDays.map((d) => d.dayNumber),
+        },
+        spent: {
+          level: spentDays.length ? "over" : "ok",
+          amount: Math.max(0, ...days.map((d) => d.spent)),
+          days: spentDays.map((d) => d.dayNumber),
+        },
+      });
+    } else {
+      const total = perUnit * (basis.unit === "day" ? days.length : 1);
+      const entry = categories.find((c) => c.category === key)!;
+      checks.push({
+        key,
+        basis,
+        limit: total,
+        estimate: {
+          level: entry.estimate.min > total ? "over" : entry.estimate.max > total ? "may" : "ok",
+          overBy: Math.max(0, entry.estimate.max - total),
+          days: [],
+        },
+        spent: { level: entry.spent > total ? "over" : "ok", amount: entry.spent, days: [] },
+      });
+    }
+  }
+
   return {
     currency,
     people,
     expenses,
     spent,
-    byDay: budget.byDay.map(({ dayNumber, perPerson }) => ({
-      dayNumber,
-      spent: byDay.get(dayNumber) ?? 0,
-      estimate: { min: perPerson.min * budget.travelers, max: perPerson.max * budget.travelers },
-    })),
+    byDay: days,
     beforeTrip,
-    byCategory: (["food", "transport", "tickets", "shopping", "stay", "other"] as const)
-      .map((category) => ({ category, spent: byCategory.get(category) ?? 0, estimate: estimates.get(category) ?? ZERO }))
-      .filter((entry) => entry.spent > 0 || entry.estimate.max > 0),
+    byCategory: categories.filter((entry) => entry.spent > 0 || entry.estimate.max > 0 || limits[entry.category]),
     balances,
     transfers: settleUp(balances),
     unconverted,
+    limits: checks,
+    dayLimits,
   };
 }
 

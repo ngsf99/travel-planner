@@ -239,6 +239,9 @@ export type SpendingSummary = {
   transfers: { from: string; to: string; amount: number }[];
   /** Expenses in currencies that couldn't be converted, left out of the sums. */
   unconverted: number;
+  limits: LimitCheck[];
+  /** Days whose estimate or spending goes over the daily limit. */
+  dayLimits: Record<number, "may" | "over">;
 };
 
 export const PAID_STATUSES = ["none", "part", "full"] as const;
@@ -328,6 +331,22 @@ export type TripExtras = {
   stopEstimates?: { key: string; stops: Record<string, StopEstimate> };
   /** One local tip about paying in cash ("7-Eleven ATMs take foreign cards"). */
   cashTip?: string;
+  /** The traveler's spending limits: a daily total, or per type (per day or for the trip). */
+  limits?: Partial<Record<LimitKey, CostBasis>>;
+};
+
+export const LIMIT_KEYS = ["daily", "food", "transport", "tickets", "shopping", "stay", "other"] as const;
+export type LimitKey = (typeof LIMIT_KEYS)[number];
+
+/** A limit checked against the estimate and against what's been spent. */
+export type LimitCheck = {
+  key: LimitKey;
+  basis: CostBasis;
+  /** Whole group, trip currency: per day for the daily limit, else for the whole trip. */
+  limit: number;
+  /** Days over (daily limit), and by how much at most. */
+  estimate: { level: "ok" | "may" | "over"; overBy: number; days: number[] };
+  spent: { level: "ok" | "over"; amount: number; days: number[] };
 };
 
 /** One trip cost line as the budget card shows it. */
@@ -384,6 +403,8 @@ export type BudgetSummary = {
   /** Stops priced by Claude's guess because the plan had no usable price, and those guesses by stop id. */
   estimated: number;
   stopGuesses: Record<string, { min: number; max: number; per: "person" | "group"; currency: string }>;
+  /** Each priced stop's cost for the whole group, by activity id. */
+  stopTotals: Record<string, Money>;
   /** True while stop guesses (unpriced stops, children's prices) need (re-)estimating. */
   stopsPending: boolean;
   payments: {

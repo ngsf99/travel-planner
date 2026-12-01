@@ -27,5 +27,5 @@ export function formatMoneyRange(money: Money, currency: string): string {
 
 /** An amount the traveler typed, shown as typed (no rounding beyond the currency's cents). */
 export function formatMoneyExact(amount: number, currency: string): string {
-  return new Intl.NumberFormat("en", { style: "currency", currency, maximumFractionDigits: 2 }).format(amount);
+  return new Intl.NumberFormat("en", { style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(amount);
 }
