@@ -1,7 +1,7 @@
 "use client";
 
 import { Plus } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { formatDay } from "@/lib/dates";
 import { fillCostEstimates, fillStopGuesses, fillTravelTimes, fillTripExtras } from "@/lib/trips/actions";
@@ -11,6 +11,7 @@ import type {
   ChatMessageView,
   Expense,
   ExpenseCategory,
+  Money,
   ItinerarySnapshot,
   Person,
   PlaceInfo,
@@ -79,6 +80,9 @@ export function TripWorkspace({
   people,
 }: Props) {
   const [sheet, setSheet] = useState<{ expense: Expense | null; draft: ExpenseDraft } | null>(null);
+  const chatSend = useRef<((text: string) => void) | null>(null);
+  // The estimate when "Make it cheaper" was asked, to show what it saved once the change lands.
+  const [cheaper, setCheaper] = useState<{ total: Money; updatedAt: string; messages: number } | null>(null);
   const [selectedDay, setSelectedDay] = useState(1);
   const [focusId, setFocusId] = useState<string | null>(null);
   const travelStatus = useBackgroundFill(trip, travelMissing, fillTravelTimes, TRAVEL_OFFLINE);
@@ -87,6 +91,17 @@ export function TripWorkspace({
   const stopsStatus = useBackgroundFill(trip, budget.stopsPending ? 1 : 0, fillStopGuesses, STOPS_OFFLINE);
 
   const day = snapshot.days.find((d) => d.dayNumber === selectedDay) ?? snapshot.days[0];
+  // Once the assistant's change is saved and every price is read again, compare the estimate.
+  const settled =
+    cheaper !== null &&
+    trip.updatedAt !== cheaper.updatedAt &&
+    messages.length > cheaper.messages &&
+    budget.pending === 0 &&
+    !budget.extrasPending &&
+    !budget.stopsPending &&
+    ![budgetStatus, extrasStatus, stopsStatus].includes("loading");
+  const mid = (m: Money) => (m.min + m.max) / 2;
+  const savings = settled ? mid(cheaper.total) - mid(budget.total) : null;
   const stopNames = useMemo(
     () => Object.fromEntries(snapshot.days.flatMap((d) => d.activities.map((a) => [a.id, a.title]))),
     [snapshot],
@@ -149,6 +164,13 @@ export function TripWorkspace({
           people={people}
           onAddSpending={(draft) => setSheet({ expense: null, draft: draft ?? {} })}
           onEditExpense={(expense) => setSheet({ expense, draft: {} })}
+          onMakeCheaper={(text) => {
+            setCheaper({ total: budget.total, updatedAt: trip.updatedAt, messages: messages.length });
+            chatSend.current?.(text);
+            document.getElementById("trip-chat")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          }}
+          savings={savings}
+          onDismissSavings={() => setCheaper(null)}
         />
 
         <div role="tablist" aria-label="Days" className="segmented">
@@ -206,6 +228,7 @@ export function TripWorkspace({
                   perPerson: budget.byDay.find((d) => d.dayNumber === day.dayNumber)?.perPerson,
                   cash: budget.cash.byDay.find((d) => d.dayNumber === day.dayNumber)?.total,
                   spent: spending?.byDay.find((d) => d.dayNumber === day.dayNumber)?.spent,
+                  limit: spending?.dayLimits[day.dayNumber],
                 }
               : undefined
           }
@@ -223,7 +246,12 @@ export function TripWorkspace({
           onSelect={setFocusId}
           className="h-72 shrink-0 lg:h-[42%]"
         />
-        <ChatPanel tripId={trip.id} messages={messages} className="min-h-[26rem] flex-1 lg:min-h-0" />
+        <ChatPanel
+          tripId={trip.id}
+          messages={messages}
+          sendRef={chatSend}
+          className="min-h-[26rem] flex-1 lg:min-h-0"
+        />
       </aside>
 
       {budget.currency && (

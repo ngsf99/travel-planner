@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { trips } from "@/db/schema";
 import { describeAiFailure } from "@/lib/ai/client";
 import { generateItinerary } from "@/lib/ai/itinerary";
+import { planningBudget } from "@/lib/budget/prompt";
 import { getUserId } from "@/lib/auth/session";
 import { ndjsonResponse } from "@/lib/ndjson";
 import { enrichSnapshot } from "@/lib/places/enrich";
@@ -47,8 +48,17 @@ export async function POST(_request: Request, ctx: RouteContext<"/api/trips/[id]
     try {
       const profile = await getProfile(userId);
       send({ type: "status", message: "Claude is thinking through the route…" });
-      const { title, snapshot } = await generateItinerary(toPromptTrip(trip), profile, (message) =>
-        send({ type: "status", message }),
+      const budget = planningBudget({
+        amount: trip.budgetAmount,
+        currency: trip.budgetCurrency,
+        travelers: trip.travelers,
+        limits: trip.extraCosts?.limits,
+      });
+      const { title, snapshot } = await generateItinerary(
+        toPromptTrip(trip),
+        profile,
+        (message) => send({ type: "status", message }),
+        budget,
       );
 
       let finalSnapshot = snapshot;

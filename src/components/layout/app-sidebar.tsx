@@ -12,7 +12,7 @@ import { SidebarNav } from "./sidebar-nav";
 /** Desktop sidebar. Static shell; only the user block reads the session (inside Suspense). */
 export function AppSidebar() {
   return (
-    <aside className="sticky top-0 hidden h-dvh flex-col border-r bg-canvas lg:flex">
+    <aside className="sticky top-0 hidden h-dvh flex-col border-r bg-canvas lg:flex print:hidden">
       <div className="flex h-(--topbar-h) items-center px-5">
         <Logo href="/trips" />
       </div>

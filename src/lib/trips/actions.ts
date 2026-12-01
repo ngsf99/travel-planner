@@ -30,6 +30,7 @@ import {
   COST_UNITS,
   type CostBasis,
   EXPENSE_CATEGORIES,
+  LIMIT_KEYS,
   EXTRA_KINDS,
   isCurrency,
   PACES,
@@ -101,6 +102,12 @@ export async function planFromPrompt(input: unknown): Promise<IntakeResult> {
       endDate: request.end_date,
       travelers: Math.min(Math.max(request.travelers || 1, 1), 20),
       budget: request.budget.trim().slice(0, 200) || null,
+      // A money amount in the request becomes the trip budget the planner works to.
+      ...(request.budget_amount > 0 &&
+      request.budget_amount <= 1_000_000_000 &&
+      isCurrency(request.budget_currency.trim().toUpperCase())
+        ? { budgetAmount: request.budget_amount, budgetCurrency: request.budget_currency.trim().toUpperCase() }
+        : {}),
       brief: {
         interests: request.interests.trim().slice(0, 1000),
         mustDo: request.must_do.trim().slice(0, 1000),
@@ -422,6 +429,8 @@ const CostChange = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("remove_item"), id: z.string().max(40) }),
   z.object({ type: z.literal("buffer"), percent: z.number().int().min(0).max(50) }),
+  // Set (or, with a null basis, remove) a spending limit.
+  z.object({ type: z.literal("limit"), key: z.enum(LIMIT_KEYS), basis: BasisInput.nullable() }),
 ]);
 
 const MAX_ITEMS = 40;
@@ -469,6 +478,13 @@ export async function updateTripCosts(tripId: string, input: unknown): Promise<{
     case "buffer":
       await saveExtras(trip.id, { bufferPercent: change.percent });
       break;
+    case "limit": {
+      const limits = { ...current.limits };
+      if (change.basis) limits[change.key] = toBasis({ ...change.basis, unit: change.key === "daily" ? "day" : change.basis.unit });
+      else delete limits[change.key];
+      await saveExtras(trip.id, { limits });
+      break;
+    }
   }
   refresh();
   return {};

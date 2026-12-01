@@ -55,6 +55,8 @@ export const TripRequestOutput = z.object({
   end_date: z.string().describe("YYYY-MM-DD, or empty string"),
   travelers: z.number().int().describe("Number of travelers; 0 if unknown"),
   budget: z.string().describe("Budget in their words, or empty string"),
+  budget_amount: z.number().describe("Money amount for the whole trip and everyone, when they gave one; 0 otherwise"),
+  budget_currency: z.string().describe("ISO 4217 code of budget_amount, e.g. USD; empty string when there's no amount"),
   lodging_area: z.string().describe("Where they're staying, or empty string"),
   interests: z.string().describe("Interests and vibe they mentioned, or empty string"),
   must_do: z.string().describe("Specific things they want to do, or empty string"),

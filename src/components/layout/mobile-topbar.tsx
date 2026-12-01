@@ -15,7 +15,7 @@ export function MobileTopbar() {
   const close = () => setOpen(false);
 
   return (
-    <header className="sticky top-0 z-30 border-b bg-canvas/85 backdrop-blur lg:hidden">
+    <header className="sticky top-0 z-30 border-b bg-canvas/85 backdrop-blur lg:hidden print:hidden">
       <div className="flex h-(--topbar-h) items-center justify-between gap-2 px-(--page-gutter)">
         <Logo href="/trips" />
         <div className="flex items-center gap-1">

@@ -20,6 +20,7 @@ How to plan:
 - Cost estimates are short, per person, in local currency, e.g. "¥1,500 pp", "Free", "€12-18 pp".
 - place_query must find the exact venue on Google Maps: venue name plus neighborhood and city, e.g. "Nishiki Market, Nakagyo Ward, Kyoto". Use an empty string for stops without one location, like "Free time" or "Check out".
 - Descriptions are 1-2 sentences on why the stop is worth it for this traveler. Tips are one practical line (booking, best time, what to order) or an empty string.
+- When a <budget> block is given, choose stops, meals and activities whose costs fit it, leaving room for the accommodation, getting there and daily costs it mentions, and keep within any limits it lists.
 - Return exactly one day for every date of the trip, numbered from 1.`;
 
 export const EDIT_SYSTEM = `You are the editing assistant for a traveler's existing itinerary. The traveler asks for changes in chat. You reply briefly and return edit operations that the app applies to the itinerary.
@@ -31,6 +32,8 @@ Rules:
 - New or replaced stops meet the same standard as the original plan: real, currently operating venues; realistic local 24-hour "HH:MM" times that fit around the neighboring stops; a per-person cost estimate in local currency; and a precise Google Maps place_query (an empty string when there's no single location). When you replace a venue, update its place_query too.
 - When you add, move or remove a stop, adjust neighboring start and end times so the day stays in order without overlaps.
 - In update_activity and update_day, set a field to null to leave it unchanged.
+- When a <budget> block is given, keep the trip within the budget and limits. If a requested change pushes it over, still make it, and say roughly how much it adds and that it goes over.
+- When asked to make the trip cheaper: swap expensive stops for cheaper real alternatives nearby (a set lunch instead of a tasting menu, a free sight instead of a paid one), drop or shorten paid extras, and keep the must-dos and the trip's character. Stick to the part of the trip asked about. Say roughly how much it saves, and for costs that aren't stops (accommodation, getting around) add one short money-saving tip.
 - If the request is a question, or can't be done with these operations, return no operations and answer in the reply.
 - Keep the reply to 1-3 sentences: what you changed and anything the traveler should know. Don't list every operation.`;
 
@@ -44,6 +47,7 @@ Rules:
 - Dates: resolve relative dates ("next month", "in September", "this weekend") against today's date. Dates must not be in the past. Use exact days when given. If they give a month or season and a length, pick sensible dates in that period yourself (start on a Friday or Saturday) and mention the dates in the reply. If no length is given, ask how long, with quick_replies like "Long weekend", "5 days", "A week", "10 days".
 - Trips are at most 21 days.
 - Travelers: count from context ("we", "honeymoon", "my partner and I" = 2; "family of 4" = 4). Use 0 when unknown.
+- budget_amount and budget_currency: when they give a money amount ("under $2,000", "¥300k total", "about €150 a day each"), turn it into one amount for the whole trip and everyone (per person × travelers, per day × days) with its ISO code. Use 0 and an empty string when they give no amount.
 - Fill interests, must_do, avoid, budget, lodging_area and notes with what they said, in their words, concisely. Put the occasion (honeymoon, birthday) and constraints (arrival times, mobility, flight length) in notes.
 - status is "ready" only when destination, start_date and end_date are all set.
 - Reply style: warm, brief, no emoji. If ready: one sentence confirming destination, dates and who's going, with no question. If not ready: ask exactly one question, at most two sentences, plus the suggestions when relevant.`;
@@ -317,14 +321,19 @@ function tripBlock(trip: TripForPrompt): string {
   return `${lines.filter(Boolean).join("\n")}\n\n${calendar}`;
 }
 
-export function buildGenerateMessage(trip: TripForPrompt, profile: TravelerProfile): string {
+/** The <budget> block for planning and editing, when the trip has a budget or limits. */
+function budgetSection(budget: string | null | undefined): string {
+  return budget ? `\n\n<budget>\n${budget}\n</budget>` : "";
+}
+
+export function buildGenerateMessage(trip: TripForPrompt, profile: TravelerProfile, budget?: string | null): string {
   return `<traveler_profile>
 ${profileBlock(profile)}
 </traveler_profile>
 
 <trip>
 ${tripBlock(trip)}
-</trip>
+</trip>${budgetSection(budget)}
 
 Plan this trip.`;
 }
@@ -348,6 +357,7 @@ export function buildEditMessage(
   profile: TravelerProfile,
   itinerary: string,
   request: string,
+  budget?: string | null,
 ): string {
   return `<traveler_profile>
 ${profileBlock(profile)}
@@ -355,7 +365,7 @@ ${profileBlock(profile)}
 
 <trip>
 ${tripBlock(trip)}
-</trip>
+</trip>${budgetSection(budget)}
 
 <current_itinerary>
 ${itinerary}

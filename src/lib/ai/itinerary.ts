@@ -25,6 +25,7 @@ export async function generateItinerary(
   trip: TripForPrompt,
   profile: TravelerProfile,
   onProgress: Progress,
+  budget?: string | null,
 ): Promise<{ title: string; snapshot: ItinerarySnapshot }> {
   const dayCount = tripLength(trip.startDate, trip.endDate);
   let lastDay = 0;
@@ -32,7 +33,7 @@ export async function generateItinerary(
   const output = await streamStructured({
     label: "generate",
     system: GENERATE_SYSTEM,
-    messages: [{ role: "user", content: buildGenerateMessage(trip, profile) }],
+    messages: [{ role: "user", content: buildGenerateMessage(trip, profile, budget) }],
     schema: ItineraryOutput,
     // Long, multi-day JSON: streaming keeps this within HTTP limits.
     maxTokens: 64000,
@@ -64,6 +65,8 @@ export async function proposeEdits(input: {
   snapshot: ItinerarySnapshot;
   history: ChatTurn[];
   request: string;
+  /** The trip's budget, estimate and limits as text, if it has any. */
+  budget?: string | null;
 }): Promise<EditResponse & { idByRef: Map<string, string> }> {
   const { idByRef, refById } = buildRefs(input.snapshot);
 
@@ -76,6 +79,7 @@ export async function proposeEdits(input: {
         input.profile,
         renderItinerary(input.snapshot, refById),
         input.request,
+        input.budget,
       ),
     },
   ];

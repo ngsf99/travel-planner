@@ -1,10 +1,12 @@
 "use client";
 
 import {
+  BadgePercent,
   BedDouble,
   CarTaxiFront,
   ChevronDown,
   CreditCard,
+  Download,
   HandCoins,
   Landmark,
   LifeBuoy,
@@ -12,12 +14,14 @@ import {
   type LucideIcon,
   Plane,
   Plus,
+  Printer,
   Receipt,
   ShieldCheck,
   Smartphone,
   Stamp,
   Ticket,
   TramFront,
+  TriangleAlert,
   Banknote,
   Lightbulb,
   Users,
@@ -37,6 +41,8 @@ import {
   CURRENCIES,
   type ExtraKind,
   type ExtraLine,
+  type LimitCheck,
+  type LimitKey,
   type Money,
   type Expense,
   type PaymentItem,
@@ -66,6 +72,11 @@ type Props = {
   people: Person[];
   onAddSpending: (draft?: ExpenseDraft) => void;
   onEditExpense: (expense: Expense) => void;
+  /** Sends a "make it cheaper" request to the trip assistant. */
+  onMakeCheaper: (text: string) => void;
+  /** How much the last "make it cheaper" changed the total (positive = saved), once settled. */
+  savings: number | null;
+  onDismissSavings: () => void;
 };
 
 type Tab = "estimate" | "payments" | "spending" | "cash";
@@ -142,6 +153,9 @@ export function BudgetCard({
   people,
   onAddSpending,
   onEditExpense,
+  onMakeCheaper,
+  savings,
+  onDismissSavings,
 }: Props) {
   const [tab, setTab] = useState<Tab>("estimate");
   const { currency } = budget;
@@ -168,6 +182,7 @@ export function BudgetCard({
   const inHome = (money: Money) =>
     home ? formatMoneyRange({ min: money.min * home.rate, max: money.max * home.rate }, home.currency) : null;
   const wholeTrip = budget.extras.length > 0;
+  const overLimits = (spending?.limits ?? []).filter((c) => c.estimate.level !== "ok" || c.spent.level === "over");
 
   return (
     <section className="card overflow-hidden" aria-label="Estimated budget">
@@ -192,6 +207,26 @@ export function BudgetCard({
         </div>
         {verdict && <span className={`badge shrink-0 ${verdict.tone}`}>{verdict.label}</span>}
       </div>
+      {overLimits.length > 0 && (
+        <p className="flex items-center gap-1.5 border-t bg-danger-soft/50 px-4 py-2 text-xs text-danger sm:px-5">
+          <TriangleAlert className="size-3.5 shrink-0" aria-hidden />
+          {overLimits.map((check) => limitSentence(check, currency)).join(" · ")}
+        </p>
+      )}
+      {savings !== null && (
+        <p className="flex items-center gap-2 border-t bg-success-soft/50 px-4 py-2 text-xs sm:px-5">
+          <span className="min-w-0 flex-1">
+            {Math.abs(savings) < 1
+              ? "Make it cheaper: no change to the estimate yet."
+              : savings > 0
+                ? `Make it cheaper saved ≈ ${formatMoney(savings, currency)} on the estimate.`
+                : `The last change added ≈ ${formatMoney(-savings, currency)} to the estimate.`}
+          </span>
+          <button type="button" className="link-muted" onClick={onDismissSavings}>
+            Dismiss
+          </button>
+        </p>
+      )}
 
       <details className="group border-t">
         <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 transition-colors hover:bg-surface-muted/60 sm:px-5 [&::-webkit-details-marker]:hidden">
@@ -266,6 +301,10 @@ export function BudgetCard({
             names={people.filter((p) => !p.child).map((p) => p.name)}
           />
 
+          <MakeCheaper days={budget.byDay.length} currency={currency} onSend={onMakeCheaper} />
+
+          <Limits tripId={tripId} checks={spending?.limits ?? []} currency={currency} homeCurrency={homeCurrency} />
+
           <Breakdown
             tripId={tripId}
             budget={budget}
@@ -322,6 +361,15 @@ export function BudgetCard({
             travelers={budget.travelers}
             defaultCurrency={budget.target?.currency ?? homeCurrency}
           />
+
+          <div className="flex flex-wrap gap-2">
+            <a href={`/api/trips/${tripId}/budget.csv`} className="btn btn-secondary btn-sm">
+              <Download className="size-4" aria-hidden /> Download spreadsheet
+            </a>
+            <Link href={`/trips/${tripId}/budget`} className="btn btn-ghost btn-sm">
+              <Printer className="size-4" aria-hidden /> Print summary
+            </Link>
+          </div>
 
           <p className="hint">
             Trip costs and guessed prices are typical prices estimated by Claude, not quotes: replace them with what you
@@ -708,6 +756,254 @@ function ExtraRow({
   );
 }
 
+const LIMIT_LABEL: Record<LimitKey, string> = {
+  daily: "Daily total",
+  food: "Food & drink",
+  transport: "Transport",
+  tickets: "Tickets",
+  shopping: "Shopping",
+  stay: "Stay",
+  other: "Other",
+};
+
+/** "Day 2", "Days 1 and 2", "Days 1, 3 and 4". */
+function daysText(days: number[]): string {
+  if (days.length === 1) return `Day ${days[0]}`;
+  return `Days ${days.slice(0, -1).join(", ")} and ${days.at(-1)}`;
+}
+
+/** "Day 2 may go ≈ ¥3,000 over your ¥15,000 daily limit", "Food ≈ ¥4,000 over your limit", "Food spending is over its limit". */
+function limitSentence(check: LimitCheck, currency: string): string {
+  const limit = formatMoneyExact(Math.round(check.limit), currency);
+  if (check.spent.level === "over") {
+    return check.key === "daily"
+      ? `Spent over your ${limit} daily limit on ${daysText(check.spent.days).toLowerCase()}`
+      : `${LIMIT_LABEL[check.key]} spending is over your ${limit} limit`;
+  }
+  const by = formatMoney(check.estimate.overBy, currency);
+  const verb = check.estimate.level === "over" ? "goes" : "may go";
+  return check.key === "daily"
+    ? `${daysText(check.estimate.days)} ${check.estimate.days.length > 1 ? verb.replace("goes", "go") : verb} up to ≈ ${by} over your ${limit} daily limit`
+    : `${LIMIT_LABEL[check.key]} ${verb} up to ≈ ${by} over your ${limit} limit`;
+}
+
+/** Ask the trip assistant to cut costs, for the whole trip, one day or one type of spending. */
+function MakeCheaper({ days, currency, onSend }: { days: number; currency: string; onSend: (text: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [scope, setScope] = useState("trip");
+  const [target, setTarget] = useState("");
+
+  if (!open) {
+    return (
+      <button type="button" className="btn btn-soft btn-sm" onClick={() => setOpen(true)}>
+        <BadgePercent className="size-4" aria-hidden /> Make it cheaper
+      </button>
+    );
+  }
+  const scopes: [string, string][] = [
+    ["trip", "the whole trip"],
+    ...Array.from({ length: days }, (_, i): [string, string] => [`day-${i + 1}`, `day ${i + 1}`]),
+    ["food", "food and drink"],
+    ["tickets", "tickets and activities"],
+    ["transport", "getting around"],
+    ["shopping", "shopping"],
+  ];
+  return (
+    <form
+      className="panel-muted space-y-3 px-3 py-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const what = scopes.find(([key]) => key === scope)?.[1] ?? "the whole trip";
+        const amount = Number(target.replace(/[,\s]/g, ""));
+        const text =
+          scope === "trip"
+            ? "Make the trip cheaper."
+            : scope.startsWith("day-")
+              ? `Make ${what} cheaper.`
+              : `Make the ${what} cheaper across the trip.`;
+        onSend(
+          `${text}${amount > 0 ? ` Aim to save about ${formatMoneyExact(amount, currency)}.` : ""} Keep the must-dos and the feel of the trip.`,
+        );
+        setOpen(false);
+        setTarget("");
+      }}
+    >
+      <p className="font-medium">Make it cheaper</p>
+      <p className="text-xs text-fg-muted">
+        The trip assistant swaps pricey stops for cheaper ones nearby and tells you what it saves. You can undo it in the
+        chat.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <label className="space-y-1">
+          <span className="label">What</span>
+          <select value={scope} onChange={(e) => setScope(e.target.value)} className="input w-auto">
+            {scopes.map(([key, text]) => (
+              <option key={key} value={key}>
+                {text[0].toUpperCase() + text.slice(1)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="space-y-1">
+          <span className="label">Aim to save ({currency}, optional)</span>
+          <input
+            inputMode="decimal"
+            value={target}
+            onChange={(e) => setTarget(e.target.value)}
+            placeholder="e.g. 10000"
+            className="input w-36 tabular-nums"
+          />
+        </label>
+      </div>
+      <div className="flex gap-2">
+        <button type="submit" className="btn btn-primary btn-sm">
+          Ask the trip assistant
+        </button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(false)}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Spending limits: a daily total, or per type of spending, checked against the estimate and what's spent. */
+function Limits({
+  tripId,
+  checks,
+  currency,
+  homeCurrency,
+}: {
+  tripId: string;
+  checks: LimitCheck[];
+  currency: string;
+  homeCurrency: string;
+}) {
+  const [adding, setAdding] = useState(false);
+  const [key, setKey] = useState<LimitKey>("daily");
+  const [amount, setAmount] = useState("");
+  const [code, setCode] = useState(currency);
+  const [per, setPer] = useState<CostBasis["per"]>("group");
+  const [unit, setUnit] = useState<CostUnit>("day");
+  const [error, setError] = useState<string | null>(null);
+  const [saving, startSaving] = useTransition();
+
+  function save(change: unknown, after?: () => void) {
+    setError(null);
+    startSaving(async () => {
+      const result = await updateTripCosts(tripId, change);
+      if (result.error) setError(result.error);
+      else after?.();
+    });
+  }
+
+  return (
+    <div>
+      <h3 className="stat-label">Limits</h3>
+      {checks.length === 0 && !adding && (
+        <p className="mt-1 text-xs text-fg-muted">Set a daily limit, or a limit for food, tickets or shopping, to get a warning when the plan or your spending goes over.</p>
+      )}
+      {checks.length > 0 && (
+        <ul className="mt-1 divide-y">
+          {checks.map((check) => {
+            const bad = check.estimate.level !== "ok" || check.spent.level === "over";
+            return (
+              <li key={check.key} className="flex flex-wrap items-baseline justify-between gap-x-3 py-1.5">
+                <span>
+                  <span className="font-medium">{LIMIT_LABEL[check.key]}</span>{" "}
+                  <span className="text-xs text-fg-muted tabular-nums">
+                    {formatMoneyExact(check.basis.amount.max, check.basis.currency)}
+                    {check.basis.per === "person" ? " per person" : " for everyone"}
+                    {check.basis.unit === "day" ? " a day" : " for the trip"}
+                  </span>
+                  <span className={`block text-xs ${bad ? "text-danger" : "text-success"}`}>
+                    {bad ? limitSentence(check, currency) : "The plan is within it"}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  className="link-muted text-xs"
+                  disabled={saving}
+                  onClick={() => save({ type: "limit", key: check.key, basis: null })}
+                >
+                  Remove
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {adding ? (
+        <form
+          className="mt-2 space-y-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const value = Number(amount.replace(/[,\s]/g, ""));
+            if (!Number.isFinite(value) || value <= 0) return setError("Enter an amount above zero.");
+            save({ type: "limit", key, basis: { amount: value, currency: code, per, unit: key === "daily" ? "day" : unit } }, () => {
+              setAdding(false);
+              setAmount("");
+            });
+          }}
+        >
+          <div className="flex flex-wrap gap-2">
+            <select value={key} onChange={(e) => setKey(e.target.value as LimitKey)} aria-label="Limit for" className="input w-auto">
+              {(Object.keys(LIMIT_LABEL) as LimitKey[]).map((k) => (
+                <option key={k} value={k}>
+                  {LIMIT_LABEL[k]}
+                </option>
+              ))}
+            </select>
+            <input
+              aria-label="Limit amount"
+              inputMode="decimal"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              placeholder="Amount"
+              className="input w-28 tabular-nums"
+            />
+            <select value={code} onChange={(e) => setCode(e.target.value)} aria-label="Currency" className="input w-24">
+              {[...new Set([currency, homeCurrency, ...CURRENCIES])].map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            <select value={per} onChange={(e) => setPer(e.target.value as CostBasis["per"])} aria-label="Who it's for" className="input w-auto">
+              <option value="group">for everyone</option>
+              <option value="person">per person</option>
+            </select>
+            {key !== "daily" && (
+              <select value={unit} onChange={(e) => setUnit(e.target.value as CostUnit)} aria-label="How often" className="input w-auto">
+                <option value="day">a day</option>
+                <option value="trip">for the trip</option>
+              </select>
+            )}
+          </div>
+          <div className="flex gap-2">
+            <button type="submit" disabled={saving} className="btn btn-primary btn-sm">
+              {saving && <LoaderCircle className="size-4 animate-spin" aria-hidden />}
+              Set limit
+            </button>
+            <button type="button" disabled={saving} className="btn btn-ghost btn-sm" onClick={() => setAdding(false)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      ) : (
+        <button type="button" className="btn btn-ghost btn-sm mt-1" onClick={() => setAdding(true)}>
+          <Plus className="size-4" aria-hidden /> Add a limit
+        </button>
+      )}
+      {error && (
+        <p role="alert" className="text-xs text-danger">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** What's booked and paid, what's due and when, and what isn't booked yet. */
 function Payments({ budget, currency, stopNames }: { budget: BudgetSummary; currency: string; stopNames: Record<string, string> }) {
   const { payments } = budget;
@@ -869,6 +1165,21 @@ function SpendingView({
       <button type="button" className="btn btn-primary btn-sm" onClick={onAdd}>
         <Plus className="size-4" aria-hidden /> Add spending
       </button>
+
+      {spending.limits.length > 0 && (
+        <ul className="space-y-1">
+          {spending.limits.map((check) => (
+            <li
+              key={check.key}
+              className={`text-sm tabular-nums ${check.spent.level === "over" ? "text-danger" : "text-fg-muted"}`}
+            >
+              {check.key === "daily"
+                ? `Daily limit ${actual(check.limit, currency)}: most spent in a day ${actual(check.spent.amount, currency)}${check.spent.days.length ? ` (over on day ${check.spent.days.join(", ")})` : ""}`
+                : `${LIMIT_LABEL[check.key]} so far: ${actual(check.spent.amount, currency)} of your ${actual(check.limit, currency)} limit`}
+            </li>
+          ))}
+        </ul>
+      )}
 
       <div className="grid gap-5 sm:grid-cols-2">
         <div>
