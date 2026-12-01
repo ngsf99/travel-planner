@@ -15,6 +15,8 @@ import {
   Info,
   Lightbulb,
   LoaderCircle,
+  Banknote,
+  CircleCheck,
   Pencil,
   Ship,
   Star,
@@ -26,11 +28,12 @@ import {
 import { Fragment, useEffect, useRef, useState, useTransition } from "react";
 
 import { normalizeTime } from "@/lib/dates";
-import { formatMoneyRange } from "@/lib/money";
+import { formatMoneyExact, formatMoneyRange } from "@/lib/money";
 import { setStopCost } from "@/lib/trips/actions";
 import type {
   BudgetSummary,
   Money,
+  PaymentItem,
   PlaceInfo,
   SnapshotActivity,
   SnapshotDay,
@@ -41,6 +44,7 @@ import type {
   TravelOption,
 } from "@/lib/trips/types";
 
+import { BookingForm, paymentStatus } from "./booking-form";
 import { CATEGORY } from "./category";
 
 type Props = {
@@ -56,8 +60,14 @@ type Props = {
   noTransitData: boolean;
   /** Claude's prices for stops the plan doesn't price, by activity id. */
   stopGuesses: BudgetSummary["stopGuesses"];
+  /** The traveler's bookings for stops, by activity id. */
+  bookings: Record<string, PaymentItem>;
+  /** Stops usually paid in cash. */
+  cashStops: string[];
+  /** What the booking form needs to work out a booking's whole amount. */
+  booking: { currency: string; travelers: number; nights: number; days: number };
   /** Estimated spend per person that day (stops, meals, getting around), once costs are known. */
-  dayCost?: { currency: string; perPerson?: Money };
+  dayCost?: { currency: string; perPerson?: Money; cash?: Money };
   focusId: string | null;
   onFocus: (id: string) => void;
 };
@@ -71,6 +81,9 @@ export function DayTimeline({
   travelStatus,
   noTransitData,
   stopGuesses,
+  bookings,
+  cashStops,
+  booking,
   dayCost,
   focusId,
   onFocus,
@@ -100,6 +113,11 @@ export function DayTimeline({
               ≈ {formatMoneyRange(dayCost.perPerson, dayCost.currency)} pp
             </span>
           )}
+          {dayCost?.cash && dayCost.cash.max > 0 && (
+            <span className="text-xs text-fg-subtle tabular-nums" title="Cash to have on you this day, whole group">
+              {formatMoneyRange(dayCost.cash, dayCost.currency)} cash
+            </span>
+          )}
         </div>
       </div>
 
@@ -125,6 +143,9 @@ export function DayTimeline({
                 <ActivityRow
                   tripId={tripId}
                   guess={stopGuesses[activity.id]}
+                  bookingItem={bookings[activity.id]}
+                  cash={cashStops.includes(activity.id)}
+                  bookingContext={booking}
                   activity={activity}
                   place={activity.placeId ? places[activity.placeId] : undefined}
                   number={numbers.get(activity.id)}
@@ -369,6 +390,9 @@ function formatKm(meters: number): string {
 function ActivityRow({
   tripId,
   guess,
+  bookingItem,
+  cash,
+  bookingContext,
   activity,
   place,
   number,
@@ -377,6 +401,9 @@ function ActivityRow({
 }: {
   tripId: string;
   guess?: BudgetSummary["stopGuesses"][string];
+  bookingItem?: PaymentItem;
+  cash: boolean;
+  bookingContext: { currency: string; travelers: number; nights: number; days: number };
   activity: SnapshotActivity;
   place?: PlaceInfo;
   number?: number;
@@ -429,7 +456,15 @@ function ActivityRow({
         )}
 
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-fg-muted">
-            <StopPrice key={activity.costEstimate ?? ""} tripId={tripId} activity={activity} guess={guess} />
+            {bookingItem ? null : (
+              <StopPrice key={activity.costEstimate ?? ""} tripId={tripId} activity={activity} guess={guess} />
+            )}
+            {cash && (
+              <span className="badge badge-warning h-5 text-[0.6875rem]" title="Usually paid in cash here">
+                <Banknote className="size-3" aria-hidden /> Cash
+              </span>
+            )}
+            <StopBooking tripId={tripId} activity={activity} item={bookingItem} context={bookingContext} />
             {place?.rating != null && (
               <span className="flex items-center gap-1 tabular-nums">
                 <Star className="size-3.5 fill-current text-warning" aria-hidden />
@@ -588,5 +623,77 @@ function StopPrice({
         </p>
       )}
     </form>
+  );
+}
+
+/** "Mark as booked" for a stop, or its booking: price, what's paid or due, confirmation. */
+function StopBooking({
+  tripId,
+  activity,
+  item,
+  context,
+}: {
+  tripId: string;
+  activity: SnapshotActivity;
+  item?: PaymentItem;
+  context: { currency: string; travelers: number; nights: number; days: number };
+}) {
+  const [open, setOpen] = useState(false);
+
+  if (open) {
+    return (
+      <div className="panel-muted w-full px-3 py-3 text-sm text-fg">
+        <BookingForm
+          tripId={tripId}
+          itemKey={`stop:${activity.id}`}
+          label={activity.title}
+          booking={item ?? null}
+          fallback={item?.basis ?? null}
+          kind="stop"
+          currency={context.currency}
+          travelers={context.travelers}
+          nights={context.nights}
+          days={context.days}
+          onDone={() => setOpen(false)}
+        />
+      </div>
+    );
+  }
+
+  if (!item) {
+    return (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen(true);
+        }}
+        className="link-muted text-xs"
+      >
+        Mark as booked
+      </button>
+    );
+  }
+
+  const tone = item.status === "overdue" ? "text-danger" : item.status === "paid" ? "text-success" : "text-fg-muted";
+  return (
+    <span className="flex flex-wrap items-center gap-1.5">
+      <span className="badge badge-success h-5 text-[0.6875rem]">
+        <CircleCheck className="size-3" aria-hidden /> Booked
+      </span>
+      <span className="tabular-nums text-fg">{formatMoneyExact(item.total, item.basis.currency)}</span>
+      <span className={tone}>· {paymentStatus(item)}</span>
+      {item.confirmation && <span>· #{item.confirmation}</span>}
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen(true);
+        }}
+        className="link text-xs"
+      >
+        Edit booking
+      </button>
+    </span>
   );
 }

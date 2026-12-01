@@ -18,6 +18,8 @@ import {
   Stamp,
   Ticket,
   TramFront,
+  Banknote,
+  Lightbulb,
   Users,
   UtensilsCrossed,
   Wallet,
@@ -36,8 +38,10 @@ import {
   type ExtraKind,
   type ExtraLine,
   type Money,
+  type PaymentItem,
 } from "@/lib/trips/types";
 
+import { BookingForm, paymentStatus } from "./booking-form";
 import { CATEGORY } from "./category";
 
 type Props = {
@@ -52,7 +56,11 @@ type Props = {
   homeCurrency: string;
   /** Profile fields the budget would use but that aren't filled in. */
   profileGaps: ProfileGaps;
+  /** Stop titles by activity id, for the Cash and Payments views. */
+  stopNames: Record<string, string>;
 };
+
+type Tab = "estimate" | "payments" | "cash";
 
 type ProfileGaps = { homeAirport: boolean; passport: boolean; cardFee: boolean };
 
@@ -89,6 +97,9 @@ const DEFAULT_BASIS: Record<ExtraKind, Pick<CostBasis, "per" | "unit">> = {
 
 const BUFFERS = [0, 5, 10, 15, 20];
 
+/** Spent day to day rather than booked. */
+const DAY_TO_DAY_KINDS = new Set<ExtraKind>(["getting_around", "meals", "tips"]);
+
 /** Where the plan's estimated total sits against the traveler's budget. */
 function standing(total: Money, target: number | null): Standing | null {
   if (target === null) return null;
@@ -110,7 +121,17 @@ function describeBasis(basis: CostBasis, approx: boolean, travelers: number): st
  * transfers, getting around, meals, the traveler's own items and a buffer. Shown per person, for
  * the group, in the home currency, per day, against an optional budget for the trip.
  */
-export function BudgetCard({ tripId, budget, status, extrasStatus, stopsStatus, homeCurrency, profileGaps }: Props) {
+export function BudgetCard({
+  tripId,
+  budget,
+  status,
+  extrasStatus,
+  stopsStatus,
+  homeCurrency,
+  profileGaps,
+  stopNames,
+}: Props) {
+  const [tab, setTab] = useState<Tab>("estimate");
   const { currency } = budget;
   const statuses = [status, extrasStatus, stopsStatus];
   const loading = statuses.includes("loading");
@@ -183,6 +204,37 @@ export function BudgetCard({ tripId, budget, status, extrasStatus, stopsStatus, 
             </p>
           )}
 
+          <div role="tablist" aria-label="Budget views" className="segmented">
+            {(
+              [
+                ["estimate", "Estimate"],
+                ["payments", "Payments"],
+                ["cash", "Cash"],
+              ] as const
+            ).map(([value, text]) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={tab === value}
+                onClick={() => setTab(value)}
+                className="segmented-item"
+              >
+                <span>
+                  {text}
+                  {value === "payments" && budget.payments.items.some((i) => i.status === "overdue") && (
+                    <span className="ml-1 inline-block size-1.5 rounded-full bg-danger align-middle" aria-label="overdue payments" />
+                  )}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          {tab === "payments" && <Payments budget={budget} currency={currency} stopNames={stopNames} />}
+          {tab === "cash" && <CashView budget={budget} currency={currency} stopNames={stopNames} />}
+
+          {tab === "estimate" && (
+            <>
           <Travelers
             key={`${budget.travelers}-${budget.childAges.join(",")}`}
             tripId={tripId}
@@ -234,6 +286,9 @@ export function BudgetCard({ tripId, budget, status, extrasStatus, stopsStatus, 
               </div>
             )}
           </div>
+
+            </>
+          )}
 
           <BudgetForm
             key={`${budget.target?.amount ?? ""}-${budget.target?.currency ?? ""}`}
@@ -287,6 +342,7 @@ function Breakdown({
   profileGaps: ProfileGaps;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
+  const [booking, setBooking] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
   const [bufferChoice, setBufferChoice] = useState<number | null>(null);
@@ -330,7 +386,23 @@ function Breakdown({
         )}
 
         {budget.extras.map((line) =>
-          editing === line.id ? (
+          booking === line.id ? (
+            <li key={line.id} className="px-3 py-3">
+              <BookingForm
+                tripId={tripId}
+                itemKey={`cost:${line.id}`}
+                label={line.label}
+                booking={budget.payments.items.find((i) => i.itemKey === `cost:${line.id}`) ?? null}
+                fallback={line.basis ?? line.estimate?.basis ?? null}
+                kind="cost"
+                currency={currency}
+                travelers={travelers}
+                nights={budget.nights}
+                days={budget.byDay.length}
+                onDone={() => setBooking(null)}
+              />
+            </li>
+          ) : editing === line.id ? (
             <li key={line.id} className="px-3 py-3">
               <CostEditor
                 title={line.label}
@@ -356,6 +428,11 @@ function Breakdown({
             <ExtraRow
               key={line.id}
               line={line}
+              payment={budget.payments.items.find((i) => i.itemKey === `cost:${line.id}`)}
+              onBook={() => {
+                setEditing(null);
+                setBooking(line.id);
+              }}
               travelers={travelers}
               currency={currency}
               disabled={saving}
@@ -492,29 +569,36 @@ function Row({
 
 function ExtraRow({
   line,
+  payment,
   travelers,
   currency,
   disabled,
   onEdit,
+  onBook,
   onExclude,
   onReset,
   onRemove,
   profileGaps,
 }: {
   line: ExtraLine;
+  payment: PaymentItem | undefined;
   travelers: number;
   currency: string;
   disabled: boolean;
   profileGaps: ProfileGaps;
   onEdit: () => void;
+  onBook: () => void;
   onExclude: () => void;
   onReset: () => void;
   onRemove: () => void;
 }) {
   const estimated = line.source === "estimate";
+  const booked = line.source === "booked";
   const counted = !line.off && line.basis !== null;
   const tag = line.off ? (
     <span className="badge h-5 text-[0.6875rem]">not counted</span>
+  ) : booked ? (
+    <span className="badge badge-success h-5 text-[0.6875rem]">booked</span>
   ) : estimated ? (
     line.basis && <span className="badge h-5 text-[0.6875rem]">estimate</span>
   ) : (
@@ -524,6 +608,8 @@ function ExtraRow({
   const perDay = estimated && (line.estimate?.days?.length ?? 0) > 1;
   const needsHome = line.kind === "getting_there" && estimated && !line.basis && profileGaps.homeAirport;
   const needsPassport = line.kind === "entry" && estimated && !line.basis && profileGaps.passport;
+  const bookable = !DAY_TO_DAY_KINDS.has(line.kind);
+  const statusTone = payment?.status === "overdue" ? "text-danger" : payment?.status === "paid" ? "text-success" : "text-fg-muted";
 
   return (
     <Row icon={KIND_ICON[line.kind]} label={line.label} amount={amount} muted={!counted} tag={tag}>
@@ -533,45 +619,230 @@ function ExtraRow({
           {perDay && " on average"}
         </p>
       )}
+      {booked && payment && (
+        <p className={`mt-0.5 text-xs tabular-nums ${statusTone}`}>
+          {paymentStatus(payment)}
+          {payment.confirmation && ` · #${payment.confirmation}`}
+        </p>
+      )}
       {line.note && (estimated || line.off) && <p className="mt-0.5 text-xs text-fg-subtle">{line.note}</p>}
       {line.basis && line.total === null && !line.off && (
         <p className="mt-0.5 text-xs text-warning">Can&apos;t convert {line.basis.currency} right now, so it isn&apos;t added.</p>
       )}
 
       <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs">
-        {needsHome && (
-          <Link href="/profile" className="link">
-            Set your home airport
-          </Link>
-        )}
-        {needsPassport && (
-          <Link href="/profile" className="link">
-            Set your passport country
-          </Link>
-        )}
-        <button type="button" className="link" disabled={disabled} onClick={onEdit}>
-          {line.kind === "custom" || line.source === "you" ? "Edit" : line.basis ? "Use my own amount" : "Enter the cost"}
-        </button>
-        {line.kind === "custom" ? (
-          <button type="button" className="link-muted" disabled={disabled} onClick={onRemove}>
-            Remove
+        {booked ? (
+          <button type="button" className="link" disabled={disabled} onClick={onBook}>
+            Edit booking
           </button>
         ) : (
           <>
-            {!line.off && (line.basis || line.source === "you") && (
-              <button type="button" className="link-muted" disabled={disabled} onClick={onExclude}>
-                Don&apos;t count
+            {needsHome && (
+              <Link href="/profile" className="link">
+                Set your home airport
+              </Link>
+            )}
+            {needsPassport && (
+              <Link href="/profile" className="link">
+                Set your passport country
+              </Link>
+            )}
+            {bookable && !line.off && (
+              <button type="button" className="link" disabled={disabled} onClick={onBook}>
+                Mark as booked
               </button>
             )}
-            {line.source === "you" && (
-              <button type="button" className="link-muted" disabled={disabled} onClick={onReset}>
-                {line.off ? "Count it again" : "Back to the estimate"}
+            <button type="button" className="link" disabled={disabled} onClick={onEdit}>
+              {line.kind === "custom" || line.source === "you" ? "Edit" : line.basis ? "Use my own amount" : "Enter the cost"}
+            </button>
+            {line.kind === "custom" ? (
+              <button type="button" className="link-muted" disabled={disabled} onClick={onRemove}>
+                Remove
               </button>
+            ) : (
+              <>
+                {!line.off && (line.basis || line.source === "you") && (
+                  <button type="button" className="link-muted" disabled={disabled} onClick={onExclude}>
+                    Don&apos;t count
+                  </button>
+                )}
+                {line.source === "you" && (
+                  <button type="button" className="link-muted" disabled={disabled} onClick={onReset}>
+                    {line.off ? "Count it again" : "Back to the estimate"}
+                  </button>
+                )}
+              </>
             )}
           </>
         )}
       </div>
     </Row>
+  );
+}
+
+/** What's booked and paid, what's due and when, and what isn't booked yet. */
+function Payments({ budget, currency, stopNames }: { budget: BudgetSummary; currency: string; stopNames: Record<string, string> }) {
+  const { payments } = budget;
+  const items = payments.items.filter((i) => !i.removed);
+  const overdue = items.filter((i) => i.status === "overdue");
+  const due = items.filter((i) => i.status === "due");
+  const beforeTrip = due.filter((i) => i.dayNumber === null);
+  const paid = items.filter((i) => i.status === "paid");
+  const removed = payments.items.filter((i) => i.removed);
+  const name = (item: PaymentItem) => (item.kind === "stop" ? (stopNames[item.itemKey.slice(5)] ?? item.label) : item.label);
+
+  const row = (item: PaymentItem) => (
+    <li key={item.itemKey} className="flex items-baseline justify-between gap-3 py-1.5">
+      <span className="min-w-0">
+        <span className="font-medium">{name(item)}</span>
+        <span className={`block text-xs ${item.status === "overdue" ? "text-danger" : "text-fg-muted"}`}>
+          {paymentStatus(item)}
+          {item.method && ` · ${item.method}`}
+          {item.confirmation && ` · #${item.confirmation}`}
+        </span>
+      </span>
+      <span className="shrink-0 tabular-nums">{formatMoneyExact(item.total, item.basis.currency)}</span>
+    </li>
+  );
+
+  return (
+    <div className="space-y-5">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Stat label="Trip total" value={`≈ ${formatMoneyRange(budget.total, currency)}`} />
+        <Stat label="Booked" value={formatMoney(payments.booked, currency)} />
+        <Stat label="Paid so far" value={formatMoney(payments.paid, currency)} />
+        <Stat label="Still to pay" value={`≈ ${formatMoneyRange(payments.toPay, currency)}`} />
+      </div>
+
+      {items.length === 0 && (
+        <p className="text-fg-muted">
+          Nothing booked yet. Use <span className="font-medium">Mark as booked</span> on a cost in the Estimate tab, or on
+          a stop in the day plan, to track what you&apos;ve paid and what&apos;s due.
+        </p>
+      )}
+
+      {overdue.length > 0 && (
+        <Group title="Overdue" tone="text-danger">
+          {overdue.map(row)}
+        </Group>
+      )}
+      {beforeTrip.length > 0 && <Group title="Before you go">{beforeTrip.map(row)}</Group>}
+
+      <Group title="During the trip">
+        {budget.byDay.map(({ dayNumber }) => {
+          const dues = due.filter((i) => i.dayNumber === dayNumber);
+          const daily = payments.dayToDay.find((d) => d.dayNumber === dayNumber)?.total;
+          return (
+            <li key={dayNumber} className="py-1.5">
+              <p className="stat-label">Day {dayNumber}</p>
+              <ul>
+                {dues.map(row)}
+                {daily && daily.max > 0 && (
+                  <li className="flex items-baseline justify-between gap-3 py-1 text-fg-muted">
+                    <span>Day-to-day spending (stops, meals, getting around)</span>
+                    <span className="shrink-0 tabular-nums">≈ {formatMoneyRange(daily, currency)}</span>
+                  </li>
+                )}
+              </ul>
+            </li>
+          );
+        })}
+      </Group>
+
+      {payments.notBooked.length > 0 && (
+        <Group title="Not booked yet">
+          {payments.notBooked.map((entry) => (
+            <li key={entry.key} className="flex items-baseline justify-between gap-3 py-1.5">
+              <span>{entry.label}</span>
+              <span className="shrink-0 tabular-nums text-fg-muted">≈ {formatMoneyRange(entry.total, currency)}</span>
+            </li>
+          ))}
+        </Group>
+      )}
+
+      {paid.length > 0 && <Group title="Paid">{paid.map(row)}</Group>}
+
+      {removed.length > 0 && (
+        <Group title="Bookings for stops no longer in the plan">
+          {removed.map(row)}
+          <li className="py-1 text-xs text-fg-subtle">Still counted in the total, since the money is spent.</li>
+        </Group>
+      )}
+    </div>
+  );
+}
+
+/** How much cash to bring, by day: stops usually paid in cash and the cash share of daily spending. */
+function CashView({ budget, currency, stopNames }: { budget: BudgetSummary; currency: string; stopNames: Record<string, string> }) {
+  const { cash } = budget;
+  if (cash.total.max <= 0) {
+    return (
+      <p className="text-fg-muted">
+        Nothing in this plan is usually paid in cash.
+        {cash.tip && ` ${cash.tip}`}
+      </p>
+    );
+  }
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-warning-soft text-warning">
+          <Banknote className="size-5" aria-hidden />
+        </span>
+        <div>
+          <p className="text-lg font-bold tabular-nums">Bring ≈ {formatMoneyRange(cash.total, currency)} in cash</p>
+          <p className="text-xs text-fg-muted">
+            {budget.travelers === 1 ? "For you" : budget.travelers === 2 ? "For both of you" : `For all ${budget.travelers} of you`},
+            over the whole trip.
+          </p>
+        </div>
+      </div>
+      <ul className="space-y-1.5">
+        {cash.byDay.map((day) => (
+          <li key={day.dayNumber} className="flex justify-between gap-3 tabular-nums">
+            <span className="text-fg-muted">Day {day.dayNumber}</span>
+            <span>{day.total.max > 0 ? `≈ ${formatMoneyRange(day.total, currency)}` : "—"}</span>
+          </li>
+        ))}
+      </ul>
+      {cash.stops.length > 0 && (
+        <p className="text-sm">
+          <span className="font-medium">Usually cash only: </span>
+          {cash.stops
+            .map((id) => stopNames[id])
+            .filter(Boolean)
+            .join(", ")}
+        </p>
+      )}
+      {cash.tip && (
+        <p className="panel-muted flex gap-2 px-3 py-2 text-sm">
+          <Lightbulb className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+          {cash.tip}
+        </p>
+      )}
+      <p className="text-xs text-fg-subtle">
+        Counts cash-only stops, the usual cash share of meals, getting around and tips there, and cash bookings still to
+        pay on the trip.
+      </p>
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="panel-muted px-3 py-2">
+      <p className="stat-label">{label}</p>
+      <p className="font-semibold tabular-nums">{value}</p>
+    </div>
+  );
+}
+
+function Group({ title, tone, children }: { title: string; tone?: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <h3 className={`stat-label ${tone ?? ""}`}>{title}</h3>
+      <ul className="mt-1 divide-y">{children}</ul>
+    </div>
   );
 }
 
