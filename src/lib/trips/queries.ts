@@ -213,17 +213,12 @@ export function toPromptTrip(row: TripRow): TripForPrompt {
   };
 }
 
-export async function getTripWorkspace(tripId: string, userId: string) {
-  const trip = await getOwnedTrip(tripId, userId);
-  if (!trip) return null;
-  const [snapshot, messages] = await Promise.all([loadSnapshot(trip), loadChat(trip.id)]);
-  const placesById = await loadPlaces(snapshot);
-  const pairs = legPairs(snapshot, placesById);
-  const [travel, costs, profile] = await Promise.all([
-    cachedLegs(pairs),
-    cachedCosts(trip.destination, costTexts(snapshot)),
-    getProfile(userId),
-  ]);
+/**
+ * The trip's budget and spending as the page shows them (and the trip assistant reads them),
+ * from the caches only: nothing here calls Claude or Google.
+ */
+export async function tripBudget(trip: TripRow, profile: TravelerProfile, snapshot: ItinerarySnapshot) {
+  const costs = await cachedCosts(trip.destination, costTexts(snapshot));
   const currency = mainCurrency(costs.parsed.values(), trip.extraCosts);
   const ready = trip.status === "ready";
   const extrasPending = ready && extrasStale(trip.extraCosts, extrasKeys(trip, profile, snapshot));
@@ -232,8 +227,11 @@ export async function getTripWorkspace(tripId: string, userId: string) {
   const stopsPending =
     ready && requests.length > 0 && trip.extraCosts?.stopEstimates?.key !== stopsKey(trip, requests);
   const people = tripPeople(trip.travelers, trip.childAges, trip.travelerNames);
-  const [bookings, expenses] = await Promise.all([loadBookings(trip.id), loadExpenses(trip.id)]);
-  const rates = currency ? await ratesFrom(currency) : null;
+  const [bookings, expenses, rates] = await Promise.all([
+    loadBookings(trip.id),
+    loadExpenses(trip.id),
+    currency ? ratesFrom(currency) : null,
+  ]);
   const budget = summarizeBudget({
     snapshot,
     parsed: costs.parsed,
@@ -253,6 +251,27 @@ export async function getTripWorkspace(tripId: string, userId: string) {
     // Server date, after the session and DB reads (fine under Cache Components).
     today: new Date().toISOString().slice(0, 10),
   });
+  const spending = summarizeSpending({
+    budget,
+    expenses,
+    people,
+    rates,
+    stopCategories: Object.fromEntries(snapshot.days.flatMap((d) => d.activities.map((a) => [a.id, a.category]))),
+    limits: trip.extraCosts?.limits ?? {},
+  });
+  return { budget, spending, people };
+}
+
+export async function getTripWorkspace(tripId: string, userId: string) {
+  const trip = await getOwnedTrip(tripId, userId);
+  if (!trip) return null;
+  const [snapshot, messages, profile] = await Promise.all([loadSnapshot(trip), loadChat(trip.id), getProfile(userId)]);
+  const placesById = await loadPlaces(snapshot);
+  const pairs = legPairs(snapshot, placesById);
+  const [travel, { budget, spending, people }] = await Promise.all([
+    cachedLegs(pairs),
+    tripBudget(trip, profile, snapshot),
+  ]);
   return {
     trip: toTripMeta(trip),
     statusMessage: trip.statusMessage,
@@ -264,13 +283,7 @@ export async function getTripWorkspace(tripId: string, userId: string) {
     /** True for trips in Japan, where Google's API has no train or bus routes. */
     noTransitData: pairs.some(transitUnavailable),
     budget,
-    spending: summarizeSpending({
-      budget,
-      expenses,
-      people,
-      rates,
-      stopCategories: Object.fromEntries(snapshot.days.flatMap((d) => d.activities.map((a) => [a.id, a.category]))),
-    }),
+    spending,
     people,
     homeCurrency: profile.homeCurrency,
     /** Which profile fields the budget is missing, to point the traveler there. */

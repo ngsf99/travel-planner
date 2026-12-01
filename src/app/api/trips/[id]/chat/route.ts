@@ -6,12 +6,13 @@ import { db } from "@/db";
 import { chatMessages } from "@/db/schema";
 import { describeAiFailure } from "@/lib/ai/client";
 import { proposeEdits } from "@/lib/ai/itinerary";
+import { editingBudget } from "@/lib/budget/prompt";
 import { getUserId } from "@/lib/auth/session";
 import { ndjsonResponse } from "@/lib/ndjson";
 import { enrichSnapshot } from "@/lib/places/enrich";
 import { applyEditOperations } from "@/lib/trips/apply-ops";
 import { recordVersion, saveSnapshot } from "@/lib/trips/persist";
-import { getOwnedTrip, getProfile, loadChatHistory, loadSnapshot, toPromptTrip } from "@/lib/trips/queries";
+import { getOwnedTrip, getProfile, loadChatHistory, loadSnapshot, toPromptTrip, tripBudget } from "@/lib/trips/queries";
 
 export const maxDuration = 180;
 
@@ -46,12 +47,15 @@ export async function POST(request: Request, ctx: RouteContext<"/api/trips/[id]/
   return ndjsonResponse(async (send) => {
     try {
       send({ type: "status", message: "Claude is reading your itinerary…" });
+      // The budget, estimate and limits, from the caches only, so the assistant can keep to them.
+      const { budget, spending } = await tripBudget(trip, profile, snapshot);
       const result = await proposeEdits({
         trip: toPromptTrip(trip),
         profile,
         snapshot,
         history,
         request: userText,
+        budget: editingBudget(budget, spending, snapshot),
       });
 
       let changeCount = 0;
