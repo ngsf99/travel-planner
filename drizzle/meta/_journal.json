@@ -57,6 +57,13 @@
       "when": 1796054087194,
       "tag": "0007_trip_extra_costs",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796082720590,
+      "tag": "0008_trip_children",
+      "breakpoints": true
     }
   ]
 }

@@ -76,6 +76,7 @@ async function Trip({ params }: { params: PageProps<"/trips/[id]">["params"] }) 
         noTransitData={data.noTransitData}
         budget={data.budget}
         homeCurrency={data.homeCurrency}
+        profileGaps={data.profileGaps}
       />
     </>
   );

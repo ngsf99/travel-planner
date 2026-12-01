@@ -4,22 +4,30 @@ import {
   BedDouble,
   CarTaxiFront,
   ChevronDown,
+  CreditCard,
+  HandCoins,
+  Landmark,
   LifeBuoy,
   LoaderCircle,
   type LucideIcon,
   Plane,
   Plus,
   Receipt,
+  ShieldCheck,
+  Smartphone,
+  Stamp,
   Ticket,
   TramFront,
+  Users,
   UtensilsCrossed,
   Wallet,
+  X,
 } from "lucide-react";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 
 import { formatMoney, formatMoneyExact, formatMoneyRange } from "@/lib/money";
-import { setTripBudget, updateTripCosts } from "@/lib/trips/actions";
+import { setTravelers, setTripBudget, updateTripCosts } from "@/lib/trips/actions";
 import {
   type BudgetSummary,
   type CostBasis,
@@ -39,8 +47,14 @@ type Props = {
   status: string | null;
   /** The same for the trip-cost estimates (getting there, stay, meals...). */
   extrasStatus: string | null;
+  /** The same for the guessed stop prices. */
+  stopsStatus: string | null;
   homeCurrency: string;
+  /** Profile fields the budget would use but that aren't filled in. */
+  profileGaps: ProfileGaps;
 };
+
+type ProfileGaps = { homeAirport: boolean; passport: boolean; cardFee: boolean };
 
 type Standing = { label: string; tone: string; bar: string };
 
@@ -50,6 +64,11 @@ const KIND_ICON: Record<ExtraKind, LucideIcon> = {
   transfers: CarTaxiFront,
   getting_around: TramFront,
   meals: UtensilsCrossed,
+  tourist_tax: Landmark,
+  tips: HandCoins,
+  entry: Stamp,
+  insurance: ShieldCheck,
+  data: Smartphone,
   custom: Receipt,
 };
 
@@ -60,6 +79,11 @@ const DEFAULT_BASIS: Record<ExtraKind, Pick<CostBasis, "per" | "unit">> = {
   transfers: { per: "group", unit: "trip" },
   getting_around: { per: "group", unit: "trip" },
   meals: { per: "person", unit: "day" },
+  tourist_tax: { per: "group", unit: "trip" },
+  tips: { per: "group", unit: "trip" },
+  entry: { per: "person", unit: "trip" },
+  insurance: { per: "person", unit: "trip" },
+  data: { per: "person", unit: "trip" },
   custom: { per: "group", unit: "trip" },
 };
 
@@ -86,12 +110,13 @@ function describeBasis(basis: CostBasis, approx: boolean, travelers: number): st
  * transfers, getting around, meals, the traveler's own items and a buffer. Shown per person, for
  * the group, in the home currency, per day, against an optional budget for the trip.
  */
-export function BudgetCard({ tripId, budget, status, extrasStatus, homeCurrency }: Props) {
+export function BudgetCard({ tripId, budget, status, extrasStatus, stopsStatus, homeCurrency, profileGaps }: Props) {
   const { currency } = budget;
-  const loading = status === "loading" || extrasStatus === "loading";
+  const statuses = [status, extrasStatus, stopsStatus];
+  const loading = statuses.includes("loading");
 
   if (!currency) {
-    const error = [status, extrasStatus].find((s) => s && s !== "loading");
+    const error = statuses.find((s) => s && s !== "loading");
     return (
       <section className="card flex items-center gap-3.5 px-4 py-3.5 sm:px-5" aria-live="polite">
         <Tile>{loading ? <LoaderCircle className="size-5 animate-spin" aria-hidden /> : <Wallet className="size-5" aria-hidden />}</Tile>
@@ -124,8 +149,10 @@ export function BudgetCard({ tripId, budget, status, extrasStatus, homeCurrency 
             {budget.travelers > 1 && `${formatMoneyRange(budget.total, currency)} for ${budget.travelers} · `}
             {home && `≈ ${inHome(budget.perPerson)} per person · `}
             {extrasStatus === "loading"
-              ? "estimating getting there, stay and meals…"
-              : wholeTrip
+              ? "estimating getting there, stay, meals and fees…"
+              : stopsStatus === "loading"
+                ? "estimating missing prices…"
+                : wholeTrip
                 ? "whole trip"
                 : "stops in your plan"}
           </p>
@@ -156,11 +183,19 @@ export function BudgetCard({ tripId, budget, status, extrasStatus, homeCurrency 
             </p>
           )}
 
+          <Travelers
+            key={`${budget.travelers}-${budget.childAges.join(",")}`}
+            tripId={tripId}
+            travelers={budget.travelers}
+            childAges={budget.childAges}
+          />
+
           <Breakdown
             tripId={tripId}
             budget={budget}
             currency={currency}
             extrasLoading={extrasStatus === "loading"}
+            profileGaps={profileGaps}
           />
 
           <div className="grid gap-5 sm:grid-cols-2">
@@ -209,13 +244,12 @@ export function BudgetCard({ tripId, budget, status, extrasStatus, homeCurrency 
           />
 
           <p className="hint">
-            Stops: {budget.priced} priced, {budget.free} free
-            {budget.unpriced > 0 && `, ${budget.unpriced} without a usable price`}. Trip costs are typical prices
-            estimated by Claude, not quotes: replace them with what you actually pay. Getting there starts from the home
-            airport in your profile.
+            Trip costs and guessed prices are typical prices estimated by Claude, not quotes: replace them with what you
+            actually pay. Getting there starts from the home airport in your profile, and visa fees use your passport
+            country.
             {budget.ratesDate && ` Exchange rates from the European Central Bank, ${budget.ratesDate}.`}
           </p>
-          {[status, extrasStatus].map(
+          {statuses.map(
             (message, i) =>
               message &&
               message !== "loading" && (
@@ -244,11 +278,13 @@ function Breakdown({
   budget,
   currency,
   extrasLoading,
+  profileGaps,
 }: {
   tripId: string;
   budget: BudgetSummary;
   currency: string;
   extrasLoading: boolean;
+  profileGaps: ProfileGaps;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -272,9 +308,18 @@ function Breakdown({
       <h3 className="stat-label">What&apos;s in it</h3>
       <ul className="mt-2 divide-y rounded-lg border">
         <Row icon={Ticket} label="Stops in your plan" amount={formatMoneyRange(budget.stops, currency)}>
-          <p className="text-xs text-fg-subtle">
-            Tickets, food and fees from your itinerary. Edit a stop&apos;s price in the day plan below.
+          <p className="text-xs text-fg-muted tabular-nums">
+            {[
+              `${budget.priced} priced`,
+              budget.estimated > 0 && `${budget.estimated} estimated`,
+              `${budget.free} free`,
+              budget.unpriced > 0 && `${budget.unpriced} without a usable price`,
+            ]
+              .filter(Boolean)
+              .join(", ")}
+            {budget.childAges.length > 0 && " · children at child prices"}
           </p>
+          <p className="text-xs text-fg-subtle">Edit a stop&apos;s price in the day plan below.</p>
         </Row>
 
         {budget.extras.length === 0 && extrasLoading && (
@@ -314,6 +359,7 @@ function Breakdown({
               travelers={travelers}
               currency={currency}
               disabled={saving}
+              profileGaps={profileGaps}
               onEdit={() => setEditing(line.id)}
               onExclude={() => save({ type: "override", id: line.id, basis: null })}
               onReset={() => save({ type: "reset", id: line.id })}
@@ -337,6 +383,28 @@ function Breakdown({
               onSave={(label, basis) => save({ type: "item", id: null, label, basis }, () => setEditing(null))}
             />
           </li>
+        )}
+
+        {budget.cardFee && (
+          <Row
+            icon={CreditCard}
+            label="Card fees"
+            muted={budget.cardFee.percent === 0}
+            amount={budget.cardFee.percent > 0 ? `≈ ${formatMoneyRange(budget.cardFee.total, currency)}` : "—"}
+          >
+            <p className="text-xs text-fg-muted tabular-nums">
+              {budget.cardFee.percent > 0
+                ? `${budget.cardFee.percent}% on ≈ ${formatMoneyRange(budget.cardFee.foreign, currency)} paid in other currencies`
+                : profileGaps.cardFee
+                  ? "Many cards charge 1–3% on spending in other currencies."
+                  : "Your card has no fee on spending in other currencies."}
+            </p>
+            {profileGaps.cardFee && (
+              <Link href="/profile" className="link mt-1 inline-block text-xs">
+                Set your card&apos;s fee
+              </Link>
+            )}
+          </Row>
         )}
 
         <Row
@@ -431,11 +499,13 @@ function ExtraRow({
   onExclude,
   onReset,
   onRemove,
+  profileGaps,
 }: {
   line: ExtraLine;
   travelers: number;
   currency: string;
   disabled: boolean;
+  profileGaps: ProfileGaps;
   onEdit: () => void;
   onExclude: () => void;
   onReset: () => void;
@@ -452,7 +522,8 @@ function ExtraRow({
   );
   const amount = line.total ? (estimated ? `≈ ${formatMoneyRange(line.total, currency)}` : formatMoneyRange(line.total, currency)) : "—";
   const perDay = estimated && (line.estimate?.days?.length ?? 0) > 1;
-  const needsHome = line.kind === "getting_there" && estimated && !line.basis;
+  const needsHome = line.kind === "getting_there" && estimated && !line.basis && profileGaps.homeAirport;
+  const needsPassport = line.kind === "entry" && estimated && !line.basis && profileGaps.passport;
 
   return (
     <Row icon={KIND_ICON[line.kind]} label={line.label} amount={amount} muted={!counted} tag={tag}>
@@ -471,6 +542,11 @@ function ExtraRow({
         {needsHome && (
           <Link href="/profile" className="link">
             Set your home airport
+          </Link>
+        )}
+        {needsPassport && (
+          <Link href="/profile" className="link">
+            Set your passport country
           </Link>
         )}
         <button type="button" className="link" disabled={disabled} onClick={onEdit}>
@@ -496,6 +572,122 @@ function ExtraRow({
         )}
       </div>
     </Row>
+  );
+}
+
+/** Who's going: adults and each child's age, so children get child prices. */
+function Travelers({ tripId, travelers, childAges }: { tripId: string; travelers: number; childAges: number[] }) {
+  const [editing, setEditing] = useState(false);
+  const [adults, setAdults] = useState(Math.max(1, travelers - childAges.length));
+  const [ages, setAges] = useState(childAges);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, startSaving] = useTransition();
+
+  const summary = [
+    `${travelers - childAges.length} adult${travelers - childAges.length === 1 ? "" : "s"}`,
+    childAges.length > 0 &&
+      `${childAges.length === 1 ? "1 child" : `${childAges.length} children`} (${childAges.length === 1 ? "age" : "ages"} ${childAges.join(", ")})`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  if (!editing) {
+    return (
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <Users className="size-4 text-fg-muted" aria-hidden />
+        <span>
+          <span className="stat-label mr-2">Who&apos;s going</span>
+          {summary}
+        </span>
+        <button type="button" className="link text-xs" onClick={() => setEditing(true)}>
+          {childAges.length ? "Edit" : "Edit or add children"}
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <form
+      className="panel-muted space-y-3 px-3 py-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setError(null);
+        startSaving(async () => {
+          const result = await setTravelers(tripId, { adults, childAges: ages });
+          if (result.error) setError(result.error);
+          else setEditing(false);
+        });
+      }}
+    >
+      <p className="font-medium">Who&apos;s going</p>
+      <label className="flex items-center gap-3">
+        <span className="w-20 text-fg-muted">Adults</span>
+        <input
+          type="number"
+          min={1}
+          max={20}
+          value={adults}
+          onChange={(e) => setAdults(Math.max(1, Math.min(20, Number(e.target.value) || 1)))}
+          className="input w-20 tabular-nums"
+        />
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="w-20 text-fg-muted">Children</span>
+        {ages.map((age, i) => (
+          <span key={i} className="flex items-center gap-1">
+            <select
+              aria-label={`Age of child ${i + 1}`}
+              value={age}
+              onChange={(e) => setAges(ages.map((a, j) => (j === i ? Number(e.target.value) : a)))}
+              className="input w-auto"
+            >
+              {Array.from({ length: 18 }, (_, n) => (
+                <option key={n} value={n}>
+                  {n === 0 ? "under 1" : `${n} yr${n === 1 ? "" : "s"}`}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              aria-label={`Remove child ${i + 1}`}
+              onClick={() => setAges(ages.filter((_, j) => j !== i))}
+              className="rounded-full p-1 text-fg-subtle hover:bg-surface hover:text-fg"
+            >
+              <X className="size-3.5" aria-hidden />
+            </button>
+          </span>
+        ))}
+        {ages.length < 10 && (
+          <button type="button" className="btn btn-soft btn-sm" onClick={() => setAges([...ages, 8])}>
+            <Plus className="size-3.5" aria-hidden /> Add a child
+          </button>
+        )}
+      </div>
+      <div className="flex gap-2">
+        <button type="submit" disabled={saving} className="btn btn-primary btn-sm">
+          {saving && <LoaderCircle className="size-4 animate-spin" aria-hidden />}
+          Save
+        </button>
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => {
+            setEditing(false);
+            setAdults(Math.max(1, travelers - childAges.length));
+            setAges(childAges);
+          }}
+          className="btn btn-ghost btn-sm"
+        >
+          Cancel
+        </button>
+      </div>
+      <p className="text-xs text-fg-subtle">Changing who&apos;s going re-estimates the trip costs.</p>
+      {error && (
+        <p role="alert" className="text-xs text-danger">
+          {error}
+        </p>
+      )}
+    </form>
   );
 }
 

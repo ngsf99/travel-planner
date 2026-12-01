@@ -3,7 +3,6 @@
 import type {
   ActivityCategory,
   BudgetSummary,
-  CostBasis,
   ExtraLine,
   ItinerarySnapshot,
   Money,
@@ -28,12 +27,17 @@ type Input = {
   parsed: Map<string, ParsedCost>;
   pending: number;
   travelers: number;
+  /** Ages of the children among the travelers. */
+  childAges: number[];
   currency: string | null;
   rates: Rates | null;
   homeCurrency: string;
+  /** The card's fee on spending in other currencies, in percent. */
+  cardFeePercent: number;
   target: { amount: number; currency: string } | null;
   extras: TripExtras | null;
   extrasPending: boolean;
+  stopsPending: boolean;
 };
 
 const ZERO: Money = { min: 0, max: 0 };
@@ -94,7 +98,10 @@ function resolveLines(extras: TripExtras | null): Omit<ExtraLine, "total">[] {
 export function summarizeBudget(input: Input): BudgetSummary {
   const { snapshot, parsed, currency, rates } = input;
   const travelers = Math.max(1, input.travelers);
+  const childAges = input.childAges.slice(0, travelers);
+  const adults = travelers - childAges.length;
   const nights = Math.max(0, snapshot.days.length - 1);
+  const guesses = input.extras?.stopEstimates?.stops ?? {};
   const toMain = (amount: number, from: string): number | null => {
     if (from === currency) return amount;
     const rate = rates?.rates[from];
@@ -105,34 +112,74 @@ export function summarizeBudget(input: Input): BudgetSummary {
     const max = toMain(m.max, from);
     return min === null || max === null ? null : { min, max };
   };
+  // What's paid in a currency other than the home one, for card fees.
+  let foreign: Money = ZERO;
+  const spend = (m: Money, from: string): Money => {
+    if (from !== input.homeCurrency) foreign = add(foreign, m);
+    return m;
+  };
 
   // Stops
   let stops: Money = ZERO;
   const stopsByDay = new Map<number, Money>();
   const byCategory = new Map<ActivityCategory, Money>();
+  const stopGuesses: BudgetSummary["stopGuesses"] = {};
   let priced = 0;
   let free = 0;
   let unpriced = 0;
+  let estimated = 0;
 
   for (const day of snapshot.days) {
     let dayTotal: Money = ZERO;
     for (const activity of day.activities) {
-      const cost = activity.costEstimate ? parsed.get(activity.costEstimate.trim()) : undefined;
-      if (!cost) continue; // no cost note, or not read yet
-      if (cost.free) {
+      const text = activity.costEstimate?.trim();
+      const cost = text ? parsed.get(text) : undefined;
+      if (text && !cost) continue; // not read yet
+      if (cost?.free) {
         free++;
         continue;
       }
-      let stop: Money | null = cost.parts.length ? ZERO : null;
-      for (const part of cost.parts) {
-        const amount = stop && convert({ min: part.min, max: part.max }, part.currency);
-        stop = stop && amount ? add(stop, times(amount, part.per === "person" ? travelers : 1)) : null;
+      const guess = guesses[activity.id];
+      let parts = cost?.parts ?? [];
+      let isGuess = false;
+      if (parts.length === 0 && guess?.adult) {
+        stopGuesses[activity.id] = { ...guess.adult, currency: guess.currency };
+        if (guess.adult.max === 0) {
+          free++;
+          continue;
+        }
+        parts = [{ ...guess.adult, currency: guess.currency }];
+        isGuess = true;
+      }
+      if (parts.length === 0) {
+        if (text) unpriced++; // a note with no amount; stops without any note aren't counted
+        continue;
+      }
+
+      // Children pay their own price for per-person parts when Claude gave one for each child.
+      const kids = guess?.children?.length === childAges.length && childAges.length > 0 ? guess.children : null;
+      let stop: Money | null = ZERO;
+      for (const part of parts) {
+        const amount = convert({ min: part.min, max: part.max }, part.currency);
+        if (!amount || !stop) {
+          stop = null;
+          break;
+        }
+        const people = part.per === "group" ? 1 : kids ? adults : travelers;
+        stop = add(stop, spend(times(amount, people), part.currency));
+      }
+      if (stop && kids && parts.some((part) => part.per === "person")) {
+        for (const kid of kids) {
+          const amount = convert(kid, guess!.currency);
+          stop = amount && stop ? add(stop, spend(amount, guess!.currency)) : null;
+        }
       }
       if (!stop) {
         unpriced++;
         continue;
       }
-      priced++;
+      if (isGuess) estimated++;
+      else priced++;
       dayTotal = add(dayTotal, stop);
       byCategory.set(activity.category, add(byCategory.get(activity.category) ?? ZERO, stop));
     }
@@ -143,11 +190,13 @@ export function summarizeBudget(input: Input): BudgetSummary {
   // Trip costs outside the stops
   const extraByDay = new Map<number, Money>();
   const addToDay = (dayNumber: number, m: Money) => extraByDay.set(dayNumber, add(extraByDay.get(dayNumber) ?? ZERO, m));
-  const party = (basis: CostBasis) => (basis.per === "person" ? travelers : 1);
 
   const extras: ExtraLine[] = resolveLines(currency ? input.extras : null).map((line) => {
     const { basis } = line;
     if (line.off || !basis) return { ...line, total: null };
+    // Children count at Claude's share of the adult amount while the estimate is the one used.
+    const childShare = line.source === "estimate" ? (line.estimate?.childShare ?? 1) : 1;
+    const party = basis.per === "person" ? adults + childAges.length * childShare : 1;
     // Claude's per-day amounts, used only while the estimate is the one counted.
     const days = line.source === "estimate" ? line.estimate?.days : undefined;
     if (days?.length) {
@@ -155,23 +204,26 @@ export function summarizeBudget(input: Input): BudgetSummary {
       for (const day of days) {
         const amount = convert(day.amount, basis.currency);
         if (!amount) return { ...line, total: null };
-        const group = times(amount, party(basis));
+        const group = times(amount, party);
         addToDay(day.dayNumber, group);
         total = add(total, group);
       }
-      return { ...line, total };
+      return { ...line, total: spend(total, basis.currency) };
     }
     const amount = convert(basis.amount, basis.currency);
     if (!amount) return { ...line, total: null };
-    const each = times(amount, party(basis));
+    const each = times(amount, party);
     if (basis.unit === "day") {
       for (const day of snapshot.days) addToDay(day.dayNumber, each);
-      return { ...line, total: times(each, snapshot.days.length) };
+      return { ...line, total: spend(times(each, snapshot.days.length), basis.currency) };
     }
-    return { ...line, total: basis.unit === "night" ? times(each, nights) : each };
+    return { ...line, total: spend(basis.unit === "night" ? times(each, nights) : each, basis.currency) };
   });
 
-  const beforeBuffer = extras.reduce((sum, line) => (line.total ? add(sum, line.total) : sum), stops);
+  const spent = extras.reduce((sum, line) => (line.total ? add(sum, line.total) : sum), stops);
+  const feePercent = Math.min(10, Math.max(0, input.cardFeePercent || 0));
+  const cardFee = currency && foreign.max > 0 ? { percent: feePercent, foreign, total: times(foreign, feePercent / 100) } : null;
+  const beforeBuffer = add(spent, cardFee?.total ?? ZERO);
   const percent = Math.min(100, Math.max(0, input.extras?.bufferPercent ?? 0));
   const buffer = { percent, total: times(beforeBuffer, percent / 100) };
   const total = add(beforeBuffer, buffer.total);
@@ -206,5 +258,10 @@ export function summarizeBudget(input: Input): BudgetSummary {
     home: homeRate ? { currency: input.homeCurrency, rate: homeRate } : null,
     target,
     ratesDate: rates?.date ?? null,
+    childAges,
+    cardFee,
+    estimated,
+    stopGuesses,
+    stopsPending: input.stopsPending,
   };
 }

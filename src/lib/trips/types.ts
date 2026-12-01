@@ -47,6 +47,10 @@ export type TravelerProfile = {
   homeAirport: string;
   /** Budget totals are also shown in this currency. */
   homeCurrency: string;
+  /** Country on the traveler's passport, for visa and entry fees. */
+  passport: string;
+  /** Their card's fee on spending in other currencies, in percent ("" when not set). */
+  cardFeePercent: string;
   avoid: string;
   notes: string;
 };
@@ -61,6 +65,8 @@ export const EMPTY_PROFILE: TravelerProfile = {
   transport: "",
   homeAirport: "",
   homeCurrency: "USD",
+  passport: "",
+  cardFeePercent: "",
   avoid: "",
   notes: "",
 };
@@ -176,7 +182,19 @@ export type ParsedCost = { free: boolean; parts: CostPart[] };
 export type Money = { min: number; max: number };
 
 /** Trip costs outside the stops. Claude estimates all but "custom", which the traveler adds. */
-export const EXTRA_KINDS = ["getting_there", "stay", "transfers", "getting_around", "meals", "custom"] as const;
+export const EXTRA_KINDS = [
+  "getting_there",
+  "stay",
+  "tourist_tax",
+  "transfers",
+  "getting_around",
+  "meals",
+  "tips",
+  "entry",
+  "insurance",
+  "data",
+  "custom",
+] as const;
 export type ExtraKind = (typeof EXTRA_KINDS)[number];
 
 export const COST_UNITS = ["trip", "day", "night"] as const;
@@ -195,6 +213,17 @@ export type ExtraEstimate = {
   basis: CostBasis | null;
   /** Amounts that differ by day (meals, getting around), used instead of amount × days. */
   days?: { dayNumber: number; amount: Money }[];
+  /** For per-person costs: the share of the adult amount each child pays (0.5 = half). */
+  childShare?: number;
+};
+
+/** Claude's guess for one stop: a price when the plan has none, and what each child pays. */
+export type StopEstimate = {
+  currency: string;
+  /** Only for stops without a usable price. */
+  adult: { min: number; max: number; per: "person" | "group" } | null;
+  /** Per child, in the order of the trip's child ages; only for per-person prices. */
+  children: Money[] | null;
 };
 
 /** A cost the traveler added themselves ("Spa", "Souvenirs"). */
@@ -211,6 +240,8 @@ export type TripExtras = {
   items?: ExtraItem[];
   /** Added on top of everything for surprises, in percent. */
   bufferPercent?: number;
+  /** Claude's stop guesses (see StopEstimate), with what they were based on. */
+  stopEstimates?: { key: string; stops: Record<string, StopEstimate> };
 };
 
 /** One trip cost line as the budget card shows it. */
@@ -260,6 +291,15 @@ export type BudgetSummary = {
   target: { amount: number; currency: string; inTripCurrency: number | null } | null;
   /** Date of the exchange rates used, if any. */
   ratesDate: string | null;
+  /** Ages of the children among the travelers. */
+  childAges: number[];
+  /** The card's fee on spending that isn't in the home currency. */
+  cardFee: { percent: number; foreign: Money; total: Money } | null;
+  /** Stops priced by Claude's guess because the plan had no usable price, and those guesses by stop id. */
+  estimated: number;
+  stopGuesses: Record<string, { min: number; max: number; per: "person" | "group"; currency: string }>;
+  /** True while stop guesses (unpriced stops, children's prices) need (re-)estimating. */
+  stopsPending: boolean;
 };
 
 export type TripMeta = {

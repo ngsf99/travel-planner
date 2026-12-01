@@ -54,6 +54,30 @@ export function ProfileForm({ profile }: { profile: TravelerProfile }) {
           </select>
           <p className="hint">Trip budgets are also shown in this currency.</p>
         </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Passport country" htmlFor="passport">
+            <input
+              id="passport"
+              name="passport"
+              defaultValue={profile.passport}
+              placeholder="e.g. Canada"
+              maxLength={60}
+              className="input"
+            />
+            <p className="hint">For visa and entry fees in trip budgets.</p>
+          </Field>
+          <Field label="Card fee abroad (%)" htmlFor="cardFeePercent">
+            <input
+              id="cardFeePercent"
+              name="cardFeePercent"
+              inputMode="decimal"
+              defaultValue={profile.cardFeePercent}
+              placeholder="e.g. 2.5, or 0 for none"
+              className="input tabular-nums"
+            />
+            <p className="hint">What your card charges on spending in other currencies.</p>
+          </Field>
+        </div>
         <Field label="Daily budget" htmlFor="dailyBudget">
           <input
             id="dailyBudget"

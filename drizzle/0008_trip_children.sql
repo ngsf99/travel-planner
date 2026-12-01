@@ -1,0 +1,1 @@
+ALTER TABLE "trips" ADD COLUMN "child_ages" integer[] DEFAULT '{}'::integer[] NOT NULL;
