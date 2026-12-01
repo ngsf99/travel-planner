@@ -17,6 +17,7 @@ import {
   ACTIVITY_CATEGORIES,
   TRIP_STATUSES,
   type ItinerarySnapshot,
+  type TripBookAhead,
   type TripBrief,
   type TripExtras,
   type TripWeather,
@@ -62,6 +63,8 @@ export const trips = pgTable(
     budgetCurrency: text("budget_currency"),
     // Costs outside the stops (flights, stay, meals...): Claude's estimates, the traveler's own numbers, a buffer.
     extraCosts: jsonb("extra_costs").$type<TripExtras>(),
+    // What should be booked before the trip (Claude's list) and what the traveler dismissed.
+    bookAhead: jsonb("book_ahead").$type<TripBookAhead>(),
     // Typical temperatures and clothing advice, worked out the first time the planned trip is opened.
     weather: jsonb("weather").$type<TripWeather>(),
     ...timestamps,

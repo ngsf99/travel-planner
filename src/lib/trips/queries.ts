@@ -15,6 +15,8 @@ import {
 } from "@/db/schema";
 import type { TripForPrompt } from "@/lib/ai/prompts";
 import { cachedCosts, costTexts } from "@/lib/budget/costs";
+import { bookAheadKey } from "@/lib/book-ahead/fill";
+import { bookAheadRows } from "@/lib/book-ahead/list";
 import { extrasKeys, extrasStale } from "@/lib/budget/extras";
 import { stopRequests, stopsKey } from "@/lib/budget/stops";
 import { ratesFrom } from "@/lib/budget/rates";
@@ -285,6 +287,19 @@ export async function getTripWorkspace(tripId: string, userId: string) {
     budget,
     spending,
     people,
+    bookAhead: {
+      rows: bookAheadRows({
+        bookAhead: trip.bookAhead,
+        snapshot,
+        places: placesById,
+        extras: budget.extras,
+        booked: new Set(budget.payments.items.map((i) => i.itemKey)),
+        destination: trip.destination,
+        today: new Date().toISOString().slice(0, 10),
+      }),
+      /** True while the advice needs (re-)working out. */
+      pending: trip.status === "ready" && trip.bookAhead?.key !== bookAheadKey(trip, snapshot),
+    },
     homeCurrency: profile.homeCurrency,
     /** Which profile fields the budget is missing, to point the traveler there. */
     profileGaps: { homeAirport: !profile.homeAirport, passport: !profile.passport, cardFee: profile.cardFeePercent === "" },

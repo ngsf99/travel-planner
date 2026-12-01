@@ -4,9 +4,16 @@ import { Plus } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 
 import { formatDay } from "@/lib/dates";
-import { fillCostEstimates, fillStopGuesses, fillTravelTimes, fillTripExtras } from "@/lib/trips/actions";
+import {
+  fillBookAheadAdvice,
+  fillCostEstimates,
+  fillStopGuesses,
+  fillTravelTimes,
+  fillTripExtras,
+} from "@/lib/trips/actions";
 import type {
   ActivityCategory,
+  BookAheadRow,
   BudgetSummary,
   ChatMessageView,
   Expense,
@@ -20,6 +27,7 @@ import type {
   TripMeta,
 } from "@/lib/trips/types";
 
+import { BookAheadCard } from "./book-ahead-card";
 import { BudgetCard } from "./budget-card";
 
 import { ChatPanel } from "./chat-panel";
@@ -44,6 +52,7 @@ type Props = {
   profileGaps: { homeAirport: boolean; passport: boolean; cardFee: boolean };
   spending: SpendingSummary | null;
   people: Person[];
+  bookAhead: { rows: BookAheadRow[]; pending: boolean };
 };
 
 /** What a stop's spending is usually logged as. */
@@ -61,6 +70,7 @@ const EXPENSE_CATEGORY_OF: Record<ActivityCategory, ExpenseCategory> = {
 
 const TRAVEL_OFFLINE = "Couldn't get travel times. Check your connection and reload.";
 const COSTS_OFFLINE = "Couldn't read the costs in your plan. Check your connection and reload.";
+const BOOK_AHEAD_OFFLINE = "Couldn't check what needs booking. Check your connection and reload.";
 const STOPS_OFFLINE = "Couldn't estimate the missing prices. Check your connection and reload.";
 const EXTRAS_OFFLINE = "Couldn't estimate getting there, the stay and daily costs. Check your connection and reload.";
 
@@ -78,6 +88,7 @@ export function TripWorkspace({
   profileGaps,
   spending,
   people,
+  bookAhead,
 }: Props) {
   const [sheet, setSheet] = useState<{ expense: Expense | null; draft: ExpenseDraft } | null>(null);
   const chatSend = useRef<((text: string) => void) | null>(null);
@@ -89,6 +100,7 @@ export function TripWorkspace({
   const budgetStatus = useBackgroundFill(trip, budget.pending, fillCostEstimates, COSTS_OFFLINE);
   const extrasStatus = useBackgroundFill(trip, budget.extrasPending ? 1 : 0, fillTripExtras, EXTRAS_OFFLINE);
   const stopsStatus = useBackgroundFill(trip, budget.stopsPending ? 1 : 0, fillStopGuesses, STOPS_OFFLINE);
+  const bookAheadStatus = useBackgroundFill(trip, bookAhead.pending ? 1 : 0, fillBookAheadAdvice, BOOK_AHEAD_OFFLINE);
 
   const day = snapshot.days.find((d) => d.dayNumber === selectedDay) ?? snapshot.days[0];
   // Once the assistant's change is saved and every price is read again, compare the estimate.
@@ -173,6 +185,20 @@ export function TripWorkspace({
           onDismissSavings={() => setCheaper(null)}
         />
 
+        <BookAheadCard
+          tripId={trip.id}
+          rows={bookAhead.rows}
+          status={bookAheadStatus}
+          bookings={Object.fromEntries(budget.payments.items.map((item) => [item.itemKey, item]))}
+          context={{
+            currency: budget.currency ?? homeCurrency,
+            travelers: budget.travelers,
+            nights: budget.nights,
+            days: budget.byDay.length,
+            people,
+          }}
+        />
+
         <div role="tablist" aria-label="Days" className="segmented">
           {snapshot.days.map((d) => (
             <button
@@ -203,6 +229,11 @@ export function TripWorkspace({
           stopGuesses={budget.stopGuesses}
           bookings={stopBookings}
           cashStops={budget.cash.stops}
+          bookAhead={Object.fromEntries(
+            bookAhead.rows
+              .filter((r) => r.key.startsWith("stop:") && !r.dismissed && r.status !== "booked")
+              .map((r) => [r.key.slice(5), r]),
+          )}
           booking={{
             currency: budget.currency ?? homeCurrency,
             travelers: budget.travelers,

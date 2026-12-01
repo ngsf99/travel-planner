@@ -452,3 +452,51 @@ export type ChatMessageView = {
   undone: boolean;
   createdAt: string; // ISO
 };
+
+/** Sites the app links to for booking, by building a search link (never a guessed page address). */
+export const BOOKING_SITES = ["tabelog", "hotpepper"] as const;
+export type BookingSite = (typeof BOOKING_SITES)[number];
+
+/** Something Claude says should be booked before the trip: a stop, or a trip cost like the stay. */
+export type BookAheadItem = {
+  /** "stop:<activity id>" or "cost:<line id>", the same keys bookings use. */
+  key: string;
+  need: "must" | "recommended";
+  /** Book at least this many days before the day it's for. */
+  leadDays: number;
+  /** For bookings released on a fixed schedule: how many days before, and at what local time. */
+  opensDaysBefore: number | null;
+  opensAt: string;
+  /** How to book, e.g. "Online on Tabelog or by phone". */
+  how: string;
+  /** Why it needs booking, e.g. "8-seat counter, fills weeks ahead". */
+  reason: string;
+  /** The name to search for on booking sites, in the local language (e.g. Japanese). */
+  localName: string;
+  sites: BookingSite[];
+  /** English prefecture name for places in Japan (for Hot Pepper), else empty. */
+  prefecture: string;
+};
+
+/** Stored on the trip (trips.book_ahead). */
+export type TripBookAhead = {
+  /** What the list was based on; it's redone when the stops or dates change. */
+  key?: string;
+  items?: BookAheadItem[];
+  /** Items the traveler marked "walk-in is fine". */
+  dismissed?: string[];
+};
+
+/** One row of the Book ahead card. */
+export type BookAheadRow = BookAheadItem & {
+  title: string;
+  dayNumber: number | null;
+  /** The date it's for (the stop's day, or the first day for trip costs). */
+  date: string;
+  bookBy: string;
+  /** When bookings open, for fixed release schedules. */
+  opensOn: string | null;
+  status: "booked" | "late" | "soon" | "ok";
+  dismissed: boolean;
+  links: { label: string; url: string }[];
+};

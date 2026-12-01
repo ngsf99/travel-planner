@@ -287,3 +287,31 @@ export const EditResponse = z.object({
   operations: z.array(EditOperation),
 });
 export type EditResponse = z.infer<typeof EditResponse>;
+
+/** What should be booked ahead of the trip, and how. */
+export const BookAheadOutput = z.object({
+  items: z.array(
+    z.object({
+      id: z.string().describe('The id from the input, e.g. "s4" or "stay"'),
+      need: z
+        .enum(["must", "recommended", "walk_in"])
+        .describe('"must" when it sells out or needs a reservation; "recommended" when booking avoids a long wait or disappointment'),
+      lead_days: z.number().int().describe("Book at least this many days before the date it's for"),
+      opens_days_before: z
+        .number()
+        .int()
+        .describe("When bookings open on a fixed schedule (e.g. 30 days before at 10:00), how many days before; 0 otherwise"),
+      opens_at: z.string().describe('Local time bookings open, e.g. "10:00 JST"; empty string if not fixed'),
+      how: z.string().describe("How to book, short: official site, phone, Tabelog, Hot Pepper, via the hotel..."),
+      reason: z.string().describe("Why booking matters, one short phrase"),
+      local_name: z
+        .string()
+        .describe("The venue's name as listed locally, in the local script (Japanese for Japan), for searching booking sites"),
+      sites: z
+        .array(z.enum(["tabelog", "hotpepper"]))
+        .describe("For restaurants in Japan: the booking sites it's likely listed on; empty otherwise"),
+      prefecture: z.string().describe('For places in Japan, the prefecture in English, e.g. "Kyoto"; empty otherwise'),
+    }),
+  ),
+});
+export type BookAheadOutput = z.infer<typeof BookAheadOutput>;

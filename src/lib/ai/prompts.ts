@@ -243,6 +243,46 @@ ${lines.join("\n")}
 </stops>`;
 }
 
+export const BOOK_AHEAD_SYSTEM = `You tell a traveler which parts of their trip to book in advance so they don't miss out: restaurants that need reservations, sights and experiences with timed or limited tickets, tours, and accommodation or transport that fills up for their dates.
+
+- Only list items that really need booking. Leave out places most visitors walk into (shrines, parks, markets, most cafes and casual restaurants), or mark them walk_in.
+- need is "must" when it usually sells out or only takes reservations, "recommended" when booking avoids a long queue or a likely sell-out on those dates (weekends, holidays, peak season).
+- lead_days: how many days before the date people usually need to book. When bookings open on a fixed schedule (for example 30 days before at 10:00 local time, or on the 10th of the month before), set opens_days_before and opens_at to match, and set lead_days to the same number of days.
+- For trip costs (stay, getting_there, transfers), say how early they usually need booking for these dates and this season.
+- how: the usual way to book, short (official website, phone, Tabelog, Hot Pepper, OpenTable, via the hotel concierge). Never give web addresses.
+- local_name: the venue's name exactly as it's listed locally, in the local script, so it can be searched on booking sites. For Japan, the Japanese name as listed on Tabelog, including the branch (e.g. "おめん 銀閣寺本店"), with no English and no city name added. For trip costs, an empty string.
+- sites: for restaurants in Japan, which of tabelog and hotpepper it's likely listed on. Empty for everything else.
+- prefecture: for places in Japan, the prefecture in English. Empty elsewhere.
+- Keep reason to one short phrase, e.g. "8-seat counter, fills weeks ahead".
+- Return one entry for every id you list; ids you leave out are treated as walk-in.`;
+
+export type BookAheadInput = {
+  trip: TripForPrompt;
+  today: string;
+  stops: { id: string; day: number; date: string; time: string | null; category: string; title: string; place: string | null }[];
+  costs: { id: string; label: string; note: string }[];
+};
+
+export function buildBookAheadMessage(input: BookAheadInput): string {
+  const stops = input.stops.map(
+    (s) =>
+      `${s.id}: Day ${s.day} ${s.date} (${weekday(s.date)})${s.time ? ` ${s.time}` : ""} [${s.category}] ${s.title}${s.place ? ` @ ${s.place}` : ""}`,
+  );
+  const costs = input.costs.map((c) => `${c.id}: ${c.label}${c.note ? ` (${c.note})` : ""}`);
+  return `Today is ${input.today}.
+Destination: ${input.trip.destination}
+Dates: ${input.trip.startDate} to ${input.trip.endDate}
+Travelers: ${input.trip.travelers}
+
+<stops>
+${stops.join("\n") || "(none)"}
+</stops>
+
+<trip_costs_not_booked>
+${costs.join("\n") || "(none)"}
+</trip_costs_not_booked>`;
+}
+
 export type ClothingInput = {
   trip: TripForPrompt;
   avgHighC: number;

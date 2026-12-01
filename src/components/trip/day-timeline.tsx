@@ -16,6 +16,7 @@ import {
   Lightbulb,
   LoaderCircle,
   Banknote,
+  CalendarCheck,
   CircleCheck,
   Pencil,
   Ship,
@@ -31,6 +32,7 @@ import { normalizeTime } from "@/lib/dates";
 import { formatMoneyExact, formatMoneyRange } from "@/lib/money";
 import { setStopCost } from "@/lib/trips/actions";
 import type {
+  BookAheadRow,
   BudgetSummary,
   Money,
   PaymentItem,
@@ -65,6 +67,8 @@ type Props = {
   bookings: Record<string, PaymentItem>;
   /** Stops usually paid in cash. */
   cashStops: string[];
+  /** Stops to book before the trip (not yet booked or skipped), by activity id. */
+  bookAhead: Record<string, BookAheadRow>;
   /** What the booking form needs to work out a booking's whole amount. */
   booking: { currency: string; travelers: number; nights: number; days: number; people: Person[] };
   /** Opens the spending form for a stop. */
@@ -86,6 +90,7 @@ export function DayTimeline({
   stopGuesses,
   bookings,
   cashStops,
+  bookAhead,
   booking,
   onLogSpending,
   dayCost,
@@ -162,6 +167,7 @@ export function DayTimeline({
                   guess={stopGuesses[activity.id]}
                   bookingItem={bookings[activity.id]}
                   cash={cashStops.includes(activity.id)}
+                  bookAhead={bookAhead[activity.id]}
                   bookingContext={booking}
                   onLogSpending={() => onLogSpending(activity)}
                   activity={activity}
@@ -410,6 +416,7 @@ function ActivityRow({
   guess,
   bookingItem,
   cash,
+  bookAhead,
   bookingContext,
   onLogSpending,
   activity,
@@ -422,6 +429,7 @@ function ActivityRow({
   guess?: BudgetSummary["stopGuesses"][string];
   bookingItem?: PaymentItem;
   cash: boolean;
+  bookAhead?: BookAheadRow;
   bookingContext: { currency: string; travelers: number; nights: number; days: number; people: Person[] };
   onLogSpending: () => void;
   activity: SnapshotActivity;
@@ -465,6 +473,14 @@ function ActivityRow({
             <Icon className="size-3" aria-hidden />
             {meta.label}
           </span>
+          {bookAhead && (
+            <span
+              className={`badge h-5 text-[0.6875rem] ${bookAhead.status === "late" ? "badge-danger" : "badge-warning"}`}
+              title={`${bookAhead.need === "must" ? "Must book" : "Booking recommended"}: book by ${bookAhead.bookBy}`}
+            >
+              <CalendarCheck className="size-3" aria-hidden /> Book ahead
+            </span>
+          )}
         </div>
 
         {activity.description && <p className="mt-1.5 text-fg-muted">{activity.description}</p>}
