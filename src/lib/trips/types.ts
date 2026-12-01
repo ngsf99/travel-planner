@@ -200,6 +200,43 @@ export type ExtraKind = (typeof EXTRA_KINDS)[number];
 export const COST_UNITS = ["trip", "day", "night"] as const;
 export type CostUnit = (typeof COST_UNITS)[number];
 
+export const PAID_STATUSES = ["none", "part", "full"] as const;
+export type PaidStatus = (typeof PAID_STATUSES)[number];
+/** Where the rest of a booking is paid. */
+export const PAY_AT = ["online", "at_checkin", "on_arrival", "at_place"] as const;
+export type PayAt = (typeof PAY_AT)[number];
+export const PAY_METHODS = ["card", "cash"] as const;
+export type PayMethod = (typeof PAY_METHODS)[number];
+
+/** Something the traveler booked: a stop ("stop:<activity id>") or a trip cost ("cost:<line id>"). */
+export type Booking = {
+  itemKey: string;
+  label: string;
+  basis: CostBasis;
+  paidStatus: PaidStatus;
+  /** For a part payment: how much of the whole booking is paid, in its currency. */
+  paidAmount: number;
+  dueDate: string | null;
+  payAt: PayAt | null;
+  method: PayMethod | null;
+  confirmation: string;
+  notes: string;
+};
+
+/** A booking as the Payments view shows it, with its totals worked out. */
+export type PaymentItem = Booking & {
+  kind: "stop" | "cost";
+  /** The day of the stop, or the day the rest is due during the trip. */
+  dayNumber: number | null;
+  /** Whole booking, paid and still to pay, in the booking's currency. */
+  total: number;
+  paid: number;
+  remaining: number;
+  status: "paid" | "due" | "overdue";
+  /** A stop booking whose stop is no longer in the plan. */
+  removed: boolean;
+};
+
 /** An amount and what it covers: each traveler or the whole group, for the trip, each day or each night. */
 export type CostBasis = { amount: Money; currency: string; per: "person" | "group"; unit: CostUnit };
 
@@ -215,6 +252,8 @@ export type ExtraEstimate = {
   days?: { dayNumber: number; amount: Money }[];
   /** For per-person costs: the share of the adult amount each child pays (0.5 = half). */
   childShare?: number;
+  /** For day-to-day costs (meals, getting around, tips): the share usually paid in cash there. */
+  cashShare?: number;
 };
 
 /** Claude's guess for one stop: a price when the plan has none, and what each child pays. */
@@ -222,6 +261,8 @@ export type StopEstimate = {
   currency: string;
   /** Only for stops without a usable price. */
   adult: { min: number; max: number; per: "person" | "group" } | null;
+  /** How it's usually paid there: "cash" when it's cash only (or nearly). */
+  payment?: "card" | "cash" | "either";
   /** Per child, in the order of the trip's child ages; only for per-person prices. */
   children: Money[] | null;
 };
@@ -242,6 +283,8 @@ export type TripExtras = {
   bufferPercent?: number;
   /** Claude's stop guesses (see StopEstimate), with what they were based on. */
   stopEstimates?: { key: string; stops: Record<string, StopEstimate> };
+  /** One local tip about paying in cash ("7-Eleven ATMs take foreign cards"). */
+  cashTip?: string;
 };
 
 /** One trip cost line as the budget card shows it. */
@@ -251,7 +294,7 @@ export type ExtraLine = {
   label: string;
   note: string | null;
   basis: CostBasis | null;
-  source: "estimate" | "you";
+  source: "estimate" | "you" | "booked";
   /** The traveler took it out of the total. */
   off: boolean;
   /** Claude's estimate, kept when the traveler overrides it so they can go back to it. */
@@ -300,6 +343,24 @@ export type BudgetSummary = {
   stopGuesses: Record<string, { min: number; max: number; per: "person" | "group"; currency: string }>;
   /** True while stop guesses (unpriced stops, children's prices) need (re-)estimating. */
   stopsPending: boolean;
+  payments: {
+    /** Whole booked amount, paid so far and the rest of the trip still to pay, in the trip currency. */
+    booked: number;
+    paid: number;
+    toPay: Money;
+    items: PaymentItem[];
+    /** Estimated trip costs not booked yet, whole group. */
+    notBooked: { key: string; label: string; total: Money }[];
+    /** Unbooked day-to-day spending (stops, meals, getting around) for the whole group, by day. */
+    dayToDay: { dayNumber: number; total: Money }[];
+  };
+  cash: {
+    total: Money;
+    byDay: { dayNumber: number; total: Money }[];
+    tip: string | null;
+    /** Stops usually paid in cash, by activity id. */
+    stops: string[];
+  };
 };
 
 export type TripMeta = {
