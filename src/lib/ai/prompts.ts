@@ -133,6 +133,7 @@ Return every amount in the currency you are given.
 - entry: visas, electronic travel authorisations (ESTA, eTA, ETIAS, K-ETA and the like) and entry or departure fees paid separately from tickets, for the traveler's passport, per person. counted is false when the passport is unknown or nothing has to be paid; say which.
 - insurance: a typical travel insurance policy for this trip's length and destination, per person.
 - data: a typical eSIM or local SIM data plan for the trip's length, per person.
+- cash: the share of meals, local transport and tips that visitors usually pay in cash there (0 to 1), and one short practical tip about cash (where to get it, what takes cards or transit cards).
 - child_shares: when there are children, the share of the adult per-person amount each child pays on average for that cost, given their ages (child airfares, smaller meals, exemptions; 0 when children don't pay). Use 1 when there are no children.
 - Don't count anything a stop's cost note already prices, such as a taxi, car hire, a hotel or a flight. When a stop already prices the whole of getting_there, stay or transfers, set counted to false and say so in the note.
 - Each note is one short plain sentence to the traveler ("you"), under 20 words: what you assumed (type of flight, class and area of hotel, how people get around). Don't repeat prices or go day by day.`;
@@ -196,6 +197,7 @@ Return every amount in the currency you are given.
 
 - For a stop marked "needs price": the usual cost of doing it as planned, such as entry tickets, a meal there at the budget level, a tour or a rental. When it usually costs nothing (parks, streets, viewpoints, most shrines and churches), set free to true with zero amounts. per is "person" for tickets and meals, "group" for what the party shares (a private boat, a car).
 - For a stop marked "needs child prices": what each child pays for that per-person price, using the usual child, youth and family rules there (often free for small children, reduced up to about 12 or 15; a child's meal costs less). Use the price given, or your own estimate when the stop also needs a price. One entry per child, in the order of their ages.
+- For a stop marked "needs payment": how it's usually paid there. "cash" when it's cash only or nearly (small eateries, market stalls, temple stamps and offerings where that's the norm), "card" when cards are the norm, "either" otherwise. For other stops use "either".
 - Leave price null and children empty where they aren't asked for.
 - Return exactly one entry for every id.`;
 
@@ -203,12 +205,27 @@ export type StopsInput = {
   trip: TripForPrompt;
   childAges: number[];
   currency: string | null;
-  stops: { id: string; day: number; category: string; title: string; cost: string | null; needsPrice: boolean; needsChildPrices: boolean }[];
+  stops: {
+    id: string;
+    day: number;
+    category: string;
+    title: string;
+    cost: string | null;
+    needsPrice: boolean;
+    needsChildPrices: boolean;
+    needsPayment: boolean;
+  }[];
 };
 
 export function buildStopsMessage(input: StopsInput): string {
   const lines = input.stops.map((stop) => {
-    const asks = [stop.needsPrice && "needs price", stop.needsChildPrices && "needs child prices"].filter(Boolean).join(", ");
+    const asks = [
+      stop.needsPrice && "needs price",
+      stop.needsChildPrices && "needs child prices",
+      stop.needsPayment && "needs payment",
+    ]
+      .filter(Boolean)
+      .join(", ");
     return `${stop.id}: Day ${stop.day} [${stop.category}] ${stop.title}; price: ${stop.cost || "none"}; ${asks}`;
   });
   return `Destination: ${input.trip.destination}

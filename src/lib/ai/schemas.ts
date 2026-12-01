@@ -198,6 +198,12 @@ export const ExtrasEstimateOutput = z.object({
       data: z.number(),
     })
     .describe("Share of the adult per-person amount a child pays on average, 0 to 1 (0 = free); 1 when there are no children"),
+  cash: z.object({
+    meals: z.number().describe("Share of meals usually paid in cash there, 0 to 1"),
+    getting_around: z.number().describe("Share of local transport fares usually paid in cash, 0 to 1"),
+    tips: z.number().describe("Share of tips given in cash, 0 to 1"),
+    tip: z.string().describe("One short, practical tip about cash there (where to get it, what takes cards)"),
+  }),
 });
 export type ExtrasEstimateOutput = z.infer<typeof ExtrasEstimateOutput>;
 
@@ -218,6 +224,9 @@ export const StopEstimateOutput = z.object({
       children: z
         .array(z.object(range("what this child pays")))
         .describe('Only for stops marked "needs child prices": one entry per child, in age order; empty otherwise'),
+      payment: z
+        .enum(["card", "cash", "either"])
+        .describe('"cash" when it\'s cash only or nearly; "card" when cards are the norm; "either" otherwise'),
     }),
   ),
 });
