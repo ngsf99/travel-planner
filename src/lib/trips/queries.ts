@@ -7,6 +7,7 @@ import { activities, chatMessages, places, travelerProfiles, tripDays, trips } f
 import type { TripForPrompt } from "@/lib/ai/prompts";
 import { cachedCosts, costTexts } from "@/lib/budget/costs";
 import { extrasKeys, extrasStale } from "@/lib/budget/extras";
+import { stopRequests, stopsKey } from "@/lib/budget/stops";
 import { ratesFrom } from "@/lib/budget/rates";
 import { mainCurrency, summarizeBudget } from "@/lib/budget/summary";
 import { cachedLegs, legPairs, transitUnavailable } from "@/lib/routes/legs";
@@ -212,19 +213,27 @@ export async function getTripWorkspace(tripId: string, userId: string) {
     getProfile(userId),
   ]);
   const currency = mainCurrency(costs.parsed.values(), trip.extraCosts);
-  const extrasPending = trip.status === "ready" && extrasStale(trip.extraCosts, extrasKeys(trip, profile, snapshot));
+  const ready = trip.status === "ready";
+  const extrasPending = ready && extrasStale(trip.extraCosts, extrasKeys(trip, profile, snapshot));
+  // Stop guesses need every cost note read first, to know which stops have no usable price.
+  const requests = costs.missing.length === 0 ? stopRequests(snapshot, costs.parsed, trip.childAges) : [];
+  const stopsPending =
+    ready && requests.length > 0 && trip.extraCosts?.stopEstimates?.key !== stopsKey(trip, requests);
   const budget = summarizeBudget({
     snapshot,
     parsed: costs.parsed,
     pending: costs.missing.length,
     travelers: trip.travelers,
+    childAges: trip.childAges,
     currency,
     rates: currency ? await ratesFrom(currency) : null,
     homeCurrency: profile.homeCurrency,
+    cardFeePercent: Number(profile.cardFeePercent) || 0,
     target:
       trip.budgetAmount !== null && trip.budgetCurrency ? { amount: trip.budgetAmount, currency: trip.budgetCurrency } : null,
     extras: trip.extraCosts,
     extrasPending,
+    stopsPending,
   });
   return {
     trip: toTripMeta(trip),
@@ -238,5 +247,7 @@ export async function getTripWorkspace(tripId: string, userId: string) {
     noTransitData: pairs.some(transitUnavailable),
     budget,
     homeCurrency: profile.homeCurrency,
+    /** Which profile fields the budget is missing, to point the traveler there. */
+    profileGaps: { homeAirport: !profile.homeAirport, passport: !profile.passport, cardFee: profile.cardFeePercent === "" },
   };
 }

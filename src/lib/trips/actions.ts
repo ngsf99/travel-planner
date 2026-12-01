@@ -20,6 +20,7 @@ import { RoutesError } from "@/lib/routes/google";
 import { fillMissingLegs, legPairs } from "@/lib/routes/legs";
 import { cachedCosts, costTexts, fillMissingCosts } from "@/lib/budget/costs";
 import { fillExtras, saveExtras } from "@/lib/budget/extras";
+import { fillStopEstimates, stopRequests } from "@/lib/budget/stops";
 import { mainCurrency } from "@/lib/budget/summary";
 import { mainArea, typicalTemperatures, WeatherError } from "@/lib/weather/open-meteo";
 
@@ -175,6 +176,12 @@ export async function undoChange(tripId: string, messageId: string): Promise<{ e
 
 export type ProfileFormState = { error?: string; saved?: boolean };
 
+/** "2.5" for a sane percent (0–10), else "" (not set). */
+function cardFee(value: string): string {
+  const percent = Number(value.replace("%", "").trim());
+  return value.trim() !== "" && Number.isFinite(percent) && percent >= 0 && percent <= 10 ? String(percent) : "";
+}
+
 export async function saveProfile(_prev: ProfileFormState, formData: FormData): Promise<ProfileFormState> {
   const user = await requireUser("/profile");
 
@@ -190,6 +197,8 @@ export async function saveProfile(_prev: ProfileFormState, formData: FormData): 
     transport: text(formData, "transport", 300),
     homeAirport: text(formData, "homeAirport", 100),
     homeCurrency: isCurrency(text(formData, "homeCurrency", 3)) ? text(formData, "homeCurrency", 3) : "USD",
+    passport: text(formData, "passport", 60),
+    cardFeePercent: cardFee(text(formData, "cardFeePercent", 10)),
     avoid: text(formData, "avoid"),
     notes: text(formData, "notes", 2000),
   };
@@ -483,6 +492,62 @@ export async function setStopCost(tripId: string, input: unknown): Promise<{ err
   if (!updated) return { error: "That stop isn't in this trip any more." };
   // A new updatedAt so the page reads the new price even if another one is still pending.
   await db.update(trips).set({ updatedAt: new Date() }).where(eq(trips.id, trip.id));
+  refresh();
+  return {};
+}
+
+const stopFillsInFlight = new Map<string, Promise<void>>();
+
+/**
+ * Guesses prices for stops the plan doesn't price, and children's prices for per-person ones,
+ * once every cost note has been read. The page calls this when those guesses are out of date.
+ */
+export async function fillStopGuesses(tripId: string): Promise<{ error?: string }> {
+  const user = await requireUser(`/trips/${tripId}`);
+  const trip = await getOwnedTrip(tripId, user.id);
+  if (!trip) return { error: "Trip not found." };
+  if (trip.status !== "ready") return {};
+
+  try {
+    let run = stopFillsInFlight.get(trip.id);
+    if (!run) {
+      run = (async () => {
+        const snapshot = await loadSnapshot(trip);
+        const costs = await cachedCosts(trip.destination, costTexts(snapshot));
+        if (costs.missing.length > 0) return; // the cost reading runs first; the page asks again after
+        const requests = stopRequests(snapshot, costs.parsed, trip.childAges);
+        if (requests.length === 0) return;
+        const currency = mainCurrency(costs.parsed.values(), trip.extraCosts);
+        await fillStopEstimates({ trip, requests, currency });
+      })().finally(() => stopFillsInFlight.delete(trip.id));
+      stopFillsInFlight.set(trip.id, run);
+    }
+    await run;
+    return {};
+  } catch (error) {
+    console.error("[stops]", error);
+    return { error: `Couldn't estimate the missing prices: ${describeAiFailure(error)}` };
+  }
+}
+
+const TravelersInput = z.object({
+  adults: z.number().int().min(1).max(20),
+  childAges: z.array(z.number().int().min(0).max(17)).max(10),
+});
+
+/** Sets who's going: the number of adults and each child's age. */
+export async function setTravelers(tripId: string, input: unknown): Promise<{ error?: string }> {
+  const user = await requireUser(`/trips/${tripId}`);
+  const trip = await getOwnedTrip(tripId, user.id);
+  if (!trip) return { error: "Trip not found." };
+  const parsed = TravelersInput.safeParse(input);
+  if (!parsed.success) return { error: "Check the number of adults and the children's ages." };
+
+  const { adults, childAges } = parsed.data;
+  await db
+    .update(trips)
+    .set({ travelers: adults + childAges.length, childAges })
+    .where(eq(trips.id, trip.id));
   refresh();
   return {};
 }
