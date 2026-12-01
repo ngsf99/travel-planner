@@ -47,6 +47,8 @@ export const trips = pgTable(
     travelers: integer("travelers").notNull().default(1),
     // Ages of the children among the travelers (counted in travelers), for child prices.
     childAges: integer("child_ages").array().notNull().default(sql`'{}'::integer[]`),
+    // Names of the adults, in order (person ids p0, p1...); empty entries use a default name.
+    travelerNames: text("traveler_names").array().notNull().default(sql`'{}'::text[]`),
     budget: text("budget"),
     brief: jsonb("brief").$type<TripBrief>().notNull(),
     summary: text("summary"),
