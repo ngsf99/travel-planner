@@ -34,6 +34,7 @@ import type {
   BudgetSummary,
   Money,
   PaymentItem,
+  Person,
   PlaceInfo,
   SnapshotActivity,
   SnapshotDay,
@@ -65,9 +66,11 @@ type Props = {
   /** Stops usually paid in cash. */
   cashStops: string[];
   /** What the booking form needs to work out a booking's whole amount. */
-  booking: { currency: string; travelers: number; nights: number; days: number };
+  booking: { currency: string; travelers: number; nights: number; days: number; people: Person[] };
+  /** Opens the spending form for a stop. */
+  onLogSpending: (activity: SnapshotActivity) => void;
   /** Estimated spend per person that day (stops, meals, getting around), once costs are known. */
-  dayCost?: { currency: string; perPerson?: Money; cash?: Money };
+  dayCost?: { currency: string; perPerson?: Money; cash?: Money; spent?: number };
   focusId: string | null;
   onFocus: (id: string) => void;
 };
@@ -84,6 +87,7 @@ export function DayTimeline({
   bookings,
   cashStops,
   booking,
+  onLogSpending,
   dayCost,
   focusId,
   onFocus,
@@ -111,6 +115,11 @@ export function DayTimeline({
           {dayCost?.perPerson && dayCost.perPerson.max > 0 && (
             <span className="text-xs text-fg-subtle tabular-nums" title="Estimated spend per person: stops, meals and getting around">
               ≈ {formatMoneyRange(dayCost.perPerson, dayCost.currency)} pp
+            </span>
+          )}
+          {dayCost?.spent !== undefined && dayCost.spent > 0 && (
+            <span className="text-xs font-semibold text-fg tabular-nums" title="Spent this day, whole group">
+              Spent {formatMoneyExact(Math.round(dayCost.spent), dayCost.currency)}
             </span>
           )}
           {dayCost?.cash && dayCost.cash.max > 0 && (
@@ -146,6 +155,7 @@ export function DayTimeline({
                   bookingItem={bookings[activity.id]}
                   cash={cashStops.includes(activity.id)}
                   bookingContext={booking}
+                  onLogSpending={() => onLogSpending(activity)}
                   activity={activity}
                   place={activity.placeId ? places[activity.placeId] : undefined}
                   number={numbers.get(activity.id)}
@@ -393,6 +403,7 @@ function ActivityRow({
   bookingItem,
   cash,
   bookingContext,
+  onLogSpending,
   activity,
   place,
   number,
@@ -403,7 +414,8 @@ function ActivityRow({
   guess?: BudgetSummary["stopGuesses"][string];
   bookingItem?: PaymentItem;
   cash: boolean;
-  bookingContext: { currency: string; travelers: number; nights: number; days: number };
+  bookingContext: { currency: string; travelers: number; nights: number; days: number; people: Person[] };
+  onLogSpending: () => void;
   activity: SnapshotActivity;
   place?: PlaceInfo;
   number?: number;
@@ -465,6 +477,16 @@ function ActivityRow({
               </span>
             )}
             <StopBooking tripId={tripId} activity={activity} item={bookingItem} context={bookingContext} />
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onLogSpending();
+              }}
+              className="link-muted text-xs"
+            >
+              Log spending
+            </button>
             {place?.rating != null && (
               <span className="flex items-center gap-1 tabular-nums">
                 <Star className="size-3.5 fill-current text-warning" aria-hidden />
@@ -636,7 +658,7 @@ function StopBooking({
   tripId: string;
   activity: SnapshotActivity;
   item?: PaymentItem;
-  context: { currency: string; travelers: number; nights: number; days: number };
+  context: { currency: string; travelers: number; nights: number; days: number; people: Person[] };
 }) {
   const [open, setOpen] = useState(false);
 
@@ -654,6 +676,7 @@ function StopBooking({
           travelers={context.travelers}
           nights={context.nights}
           days={context.days}
+          people={context.people}
           onDone={() => setOpen(false)}
         />
       </div>

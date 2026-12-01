@@ -200,6 +200,47 @@ export type ExtraKind = (typeof EXTRA_KINDS)[number];
 export const COST_UNITS = ["trip", "day", "night"] as const;
 export type CostUnit = (typeof COST_UNITS)[number];
 
+/** Someone on the trip: adults (p0, p1...) can pay and share costs; children (c0...) have ages. */
+export type Person = { id: string; name: string; child: boolean };
+
+export const EXPENSE_CATEGORIES = ["food", "transport", "tickets", "shopping", "stay", "other"] as const;
+export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+
+/** Money spent on the trip (or a settlement between travelers). */
+export type Expense = {
+  id: string;
+  kind: "expense" | "settlement";
+  dayNumber: number | null;
+  label: string;
+  category: ExpenseCategory;
+  amount: number;
+  currency: string;
+  activityId: string | null;
+  paidBy: string;
+  /** Who it's for, as weights by person id (equal weights split evenly). */
+  shares: Record<string, number>;
+  method: PayMethod | null;
+  note: string;
+};
+
+/** What's been spent against the estimate, and who owes whom. All amounts in the trip currency. */
+export type SpendingSummary = {
+  currency: string;
+  people: Person[];
+  expenses: Expense[];
+  /** Logged spending plus what's paid on bookings (settlements excluded). */
+  spent: number;
+  byDay: { dayNumber: number; spent: number; estimate: Money }[];
+  /** Spent before the trip (bookings paid ahead, expenses with no day). */
+  beforeTrip: number;
+  byCategory: { category: ExpenseCategory; spent: number; estimate: Money }[];
+  balances: { personId: string; paid: number; share: number; balance: number }[];
+  /** The fewest payments that settle everyone up. */
+  transfers: { from: string; to: string; amount: number }[];
+  /** Expenses in currencies that couldn't be converted, left out of the sums. */
+  unconverted: number;
+};
+
 export const PAID_STATUSES = ["none", "part", "full"] as const;
 export type PaidStatus = (typeof PAID_STATUSES)[number];
 /** Where the rest of a booking is paid. */
@@ -219,6 +260,8 @@ export type Booking = {
   dueDate: string | null;
   payAt: PayAt | null;
   method: PayMethod | null;
+  /** Person id of who paid; null means the trip owner. */
+  paidBy: string | null;
   confirmation: string;
   notes: string;
 };

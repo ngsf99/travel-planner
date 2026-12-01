@@ -14,6 +14,7 @@ import {
   type PayAt,
   type PaymentItem,
   type PayMethod,
+  type Person,
 } from "@/lib/trips/types";
 
 export const PAY_AT_LABEL: Record<PayAt, string> = {
@@ -50,11 +51,28 @@ type Props = {
   travelers: number;
   nights: number;
   days: number;
+  /** Who's on the trip, to say who paid. */
+  people: Person[];
   onDone: () => void;
 };
 
 /** Mark something as booked: the real price, what's paid, when and how the rest is due. */
-export function BookingForm({ tripId, itemKey, label, booking, fallback, kind, currency, travelers, nights, days, onDone }: Props) {
+export function BookingForm({
+  tripId,
+  itemKey,
+  label,
+  booking,
+  fallback,
+  kind,
+  currency,
+  travelers,
+  nights,
+  days,
+  people,
+  onDone,
+}: Props) {
+  const adults = people.filter((p) => !p.child);
+  const [paidBy, setPaidBy] = useState(booking?.paidBy ?? adults[0]?.id ?? "p0");
   const start = booking?.basis ?? fallback;
   const [amount, setAmount] = useState(booking ? String(booking.basis.amount.max) : "");
   const [code, setCode] = useState(start?.currency ?? currency);
@@ -97,6 +115,7 @@ export function BookingForm({ tripId, itemKey, label, booking, fallback, kind, c
         dueDate: paidStatus === "full" || !dueDate ? null : dueDate,
         payAt: paidStatus === "full" || !payAt ? null : payAt,
         method: method || null,
+        paidBy: paidStatus === "none" ? null : paidBy,
         confirmation,
         notes,
       });
@@ -191,6 +210,18 @@ export function BookingForm({ tripId, itemKey, label, booking, fallback, kind, c
             placeholder={`Paid so far, in ${code}`}
             className="input w-44 tabular-nums"
           />
+        )}
+        {paidStatus !== "none" && adults.length > 1 && (
+          <label className="flex items-center gap-2 text-sm">
+            <span className="text-fg-muted">Paid by</span>
+            <select value={paidBy} onChange={(e) => setPaidBy(e.target.value)} className="input w-auto">
+              {adults.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
         )}
       </div>
 

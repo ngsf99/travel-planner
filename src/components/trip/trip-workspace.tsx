@@ -1,14 +1,20 @@
 "use client";
 
+import { Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { formatDay } from "@/lib/dates";
 import { fillCostEstimates, fillStopGuesses, fillTravelTimes, fillTripExtras } from "@/lib/trips/actions";
 import type {
+  ActivityCategory,
   BudgetSummary,
   ChatMessageView,
+  Expense,
+  ExpenseCategory,
   ItinerarySnapshot,
+  Person,
   PlaceInfo,
+  SpendingSummary,
   TravelLeg,
   TripMeta,
 } from "@/lib/trips/types";
@@ -19,6 +25,7 @@ import { ChatPanel } from "./chat-panel";
 import { DayMap, type MapPoint, type MapRoute } from "./day-map";
 import { DayTimeline } from "./day-timeline";
 import { GeneratePanel } from "./generate-panel";
+import { ExpenseForm, ExpenseSheet, type ExpenseDraft } from "./expense-form";
 import { useBackgroundFill } from "./use-background-fill";
 import { WeatherCard } from "./weather-card";
 
@@ -34,6 +41,21 @@ type Props = {
   budget: BudgetSummary;
   homeCurrency: string;
   profileGaps: { homeAirport: boolean; passport: boolean; cardFee: boolean };
+  spending: SpendingSummary | null;
+  people: Person[];
+};
+
+/** What a stop's spending is usually logged as. */
+const EXPENSE_CATEGORY_OF: Record<ActivityCategory, ExpenseCategory> = {
+  food: "food",
+  nightlife: "food",
+  sight: "tickets",
+  activity: "tickets",
+  shopping: "shopping",
+  transport: "transport",
+  lodging: "stay",
+  rest: "other",
+  other: "other",
 };
 
 const TRAVEL_OFFLINE = "Couldn't get travel times. Check your connection and reload.";
@@ -53,7 +75,10 @@ export function TripWorkspace({
   budget,
   homeCurrency,
   profileGaps,
+  spending,
+  people,
 }: Props) {
+  const [sheet, setSheet] = useState<{ expense: Expense | null; draft: ExpenseDraft } | null>(null);
   const [selectedDay, setSelectedDay] = useState(1);
   const [focusId, setFocusId] = useState<string | null>(null);
   const travelStatus = useBackgroundFill(trip, travelMissing, fillTravelTimes, TRAVEL_OFFLINE);
@@ -120,6 +145,10 @@ export function TripWorkspace({
           homeCurrency={homeCurrency}
           profileGaps={profileGaps}
           stopNames={stopNames}
+          spending={spending}
+          people={people}
+          onAddSpending={(draft) => setSheet({ expense: null, draft: draft ?? {} })}
+          onEditExpense={(expense) => setSheet({ expense, draft: {} })}
         />
 
         <div role="tablist" aria-label="Days" className="segmented">
@@ -152,13 +181,31 @@ export function TripWorkspace({
           stopGuesses={budget.stopGuesses}
           bookings={stopBookings}
           cashStops={budget.cash.stops}
-          booking={{ currency: budget.currency ?? homeCurrency, travelers: budget.travelers, nights: budget.nights, days: budget.byDay.length }}
+          booking={{
+            currency: budget.currency ?? homeCurrency,
+            travelers: budget.travelers,
+            nights: budget.nights,
+            days: budget.byDay.length,
+            people,
+          }}
+          onLogSpending={(activity) =>
+            setSheet({
+              expense: null,
+              draft: {
+                dayNumber: day.dayNumber,
+                activityId: activity.id,
+                label: activity.title,
+                category: EXPENSE_CATEGORY_OF[activity.category],
+              },
+            })
+          }
           dayCost={
             budget.currency
               ? {
                   currency: budget.currency,
                   perPerson: budget.byDay.find((d) => d.dayNumber === day.dayNumber)?.perPerson,
                   cash: budget.cash.byDay.find((d) => d.dayNumber === day.dayNumber)?.total,
+                  spent: spending?.byDay.find((d) => d.dayNumber === day.dayNumber)?.spent,
                 }
               : undefined
           }
@@ -178,6 +225,32 @@ export function TripWorkspace({
         />
         <ChatPanel tripId={trip.id} messages={messages} className="min-h-[26rem] flex-1 lg:min-h-0" />
       </aside>
+
+      {budget.currency && (
+        <button
+          type="button"
+          onClick={() => setSheet({ expense: null, draft: {} })}
+          className="btn btn-primary fixed right-4 bottom-4 z-40 size-14 rounded-full p-0 shadow-lg lg:hidden"
+          aria-label="Add spending"
+        >
+          <Plus className="size-6" aria-hidden />
+        </button>
+      )}
+      {sheet && budget.currency && (
+        <ExpenseSheet onClose={() => setSheet(null)}>
+          <ExpenseForm
+            key={sheet.expense?.id ?? JSON.stringify(sheet.draft)}
+            tripId={trip.id}
+            people={people}
+            days={snapshot.days.map((d) => ({ dayNumber: d.dayNumber, date: d.date }))}
+            stops={snapshot.days.flatMap((d) => d.activities.map((a) => ({ id: a.id, title: a.title, dayNumber: d.dayNumber })))}
+            currency={budget.currency}
+            expense={sheet.expense}
+            draft={sheet.draft}
+            onDone={() => setSheet(null)}
+          />
+        </ExpenseSheet>
+      )}
     </div>
   );
 }

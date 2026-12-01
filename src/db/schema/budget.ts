@@ -1,6 +1,8 @@
 import {
   date,
   doublePrecision,
+  index,
+  integer,
   jsonb,
   pgTable,
   primaryKey,
@@ -10,7 +12,14 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
-import { COST_UNITS, PAID_STATUSES, PAY_AT, PAY_METHODS, type ParsedCost } from "@/lib/trips/types";
+import {
+  COST_UNITS,
+  EXPENSE_CATEGORIES,
+  PAID_STATUSES,
+  PAY_AT,
+  PAY_METHODS,
+  type ParsedCost,
+} from "@/lib/trips/types";
 
 import { trips } from "./trips";
 
@@ -53,6 +62,8 @@ export const tripBookings = pgTable(
     dueDate: date("due_date", { mode: "string" }),
     payAt: text("pay_at", { enum: PAY_AT }),
     method: text("method", { enum: PAY_METHODS }),
+    // Person id (p0, p1...) of who paid what's paid so far; null means the trip owner.
+    paidBy: text("paid_by"),
     confirmation: text("confirmation"),
     notes: text("notes"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -62,4 +73,38 @@ export const tripBookings = pgTable(
       .$onUpdate(() => new Date()),
   },
   (t) => [unique("trip_bookings_item_unique").on(t.tripId, t.itemKey)],
+);
+
+/**
+ * Money actually spent on the trip, logged by the traveler, and settlements between travelers.
+ * shares weighs who each expense is for (equal weights split evenly); a settlement is paid_by
+ * paying the one person in shares.
+ */
+export const tripExpenses = pgTable(
+  "trip_expenses",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tripId: uuid("trip_id")
+      .notNull()
+      .references(() => trips.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["expense", "settlement"] }).notNull().default("expense"),
+    // Day of the trip it was spent on; null for before the trip.
+    dayNumber: integer("day_number"),
+    label: text("label").notNull(),
+    category: text("category", { enum: EXPENSE_CATEGORIES }).notNull().default("other"),
+    amount: doublePrecision("amount").notNull(),
+    currency: text("currency").notNull(),
+    // The stop it was spent at, if any. No foreign key: stops are replaced as the plan changes.
+    activityId: uuid("activity_id"),
+    paidBy: text("paid_by").notNull(),
+    shares: jsonb("shares").$type<Record<string, number>>().notNull(),
+    method: text("method", { enum: PAY_METHODS }),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [index("trip_expenses_trip_idx").on(t.tripId, t.dayNumber)],
 );
