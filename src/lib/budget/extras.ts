@@ -35,7 +35,7 @@ type TripForExtras = {
 type Keys = { tripKey: string; planKey: string };
 
 /** Bump when the estimate prompt or its output changes, so saved estimates are redone. */
-const ESTIMATE_VERSION = 4;
+const ESTIMATE_VERSION = 5;
 
 const hash = (value: unknown) => createHash("sha1").update(JSON.stringify(value)).digest("base64url").slice(0, 16);
 
@@ -140,6 +140,7 @@ function toEstimates(out: ExtrasEstimateOutput, snapshot: ItinerarySnapshot, has
 
   const share = (value: number) =>
     hasChildren && Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : undefined;
+  const cash = (value: number) => (Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : undefined);
   const shares = out.child_shares;
   const fee = (
     id: "tips" | "entry" | "insurance" | "data",
@@ -184,9 +185,16 @@ function toEstimates(out: ExtrasEstimateOutput, snapshot: ItinerarySnapshot, has
       note: out.transfers.note.trim(),
       basis: basis(out.transfers.counted, out.transfers.min, out.transfers.max, "group", "trip"),
     },
-    perDay("getting_around", "Getting around", out.getting_around_note, "group", (d) => d.getting_around),
-    { ...perDay("meals", "Meals not in the plan", out.meals_note, "person", (d) => d.meals), childShare: share(shares.meals) },
-    fee("tips", "Tips", out.tips, "group"),
+    {
+      ...perDay("getting_around", "Getting around", out.getting_around_note, "group", (d) => d.getting_around),
+      cashShare: cash(out.cash.getting_around),
+    },
+    {
+      ...perDay("meals", "Meals not in the plan", out.meals_note, "person", (d) => d.meals),
+      childShare: share(shares.meals),
+      cashShare: cash(out.cash.meals),
+    },
+    { ...fee("tips", "Tips", out.tips, "group"), cashShare: cash(out.cash.tips) },
     fee("entry", "Visa and entry fees", out.entry, "person"),
     fee("insurance", "Travel insurance", out.insurance, "person"),
     fee("data", "Mobile data (eSIM)", out.data, "person"),
@@ -243,5 +251,5 @@ export async function fillExtras(input: {
     hops: stopHops(snapshot, input.placesById),
   });
   const estimates = mergeEstimates(trip.extraCosts, toEstimates(output, snapshot, trip.childAges.length > 0), keys);
-  await saveExtras(trip.id, { ...keys, estimates });
+  await saveExtras(trip.id, { ...keys, estimates, cashTip: output.cash.tip.trim() || undefined });
 }
