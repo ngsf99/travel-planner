@@ -29,7 +29,7 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 
 import { formatMoney, formatMoneyExact, formatMoneyRange } from "@/lib/money";
-import { setTravelers, setTripBudget, updateTripCosts } from "@/lib/trips/actions";
+import { saveExpense, setTravelers, setTripBudget, updateTripCosts } from "@/lib/trips/actions";
 import {
   type BudgetSummary,
   type CostBasis,
@@ -38,10 +38,14 @@ import {
   type ExtraKind,
   type ExtraLine,
   type Money,
+  type Expense,
   type PaymentItem,
+  type Person,
+  type SpendingSummary,
 } from "@/lib/trips/types";
 
 import { BookingForm, paymentStatus } from "./booking-form";
+import { EXPENSE_LABEL, type ExpenseDraft } from "./expense-form";
 import { CATEGORY } from "./category";
 
 type Props = {
@@ -58,9 +62,13 @@ type Props = {
   profileGaps: ProfileGaps;
   /** Stop titles by activity id, for the Cash and Payments views. */
   stopNames: Record<string, string>;
+  spending: SpendingSummary | null;
+  people: Person[];
+  onAddSpending: (draft?: ExpenseDraft) => void;
+  onEditExpense: (expense: Expense) => void;
 };
 
-type Tab = "estimate" | "payments" | "cash";
+type Tab = "estimate" | "payments" | "spending" | "cash";
 
 type ProfileGaps = { homeAirport: boolean; passport: boolean; cardFee: boolean };
 
@@ -130,6 +138,10 @@ export function BudgetCard({
   homeCurrency,
   profileGaps,
   stopNames,
+  spending,
+  people,
+  onAddSpending,
+  onEditExpense,
 }: Props) {
   const [tab, setTab] = useState<Tab>("estimate");
   const { currency } = budget;
@@ -209,6 +221,7 @@ export function BudgetCard({
               [
                 ["estimate", "Estimate"],
                 ["payments", "Payments"],
+                ["spending", "Spending"],
                 ["cash", "Cash"],
               ] as const
             ).map(([value, text]) => (
@@ -232,6 +245,16 @@ export function BudgetCard({
 
           {tab === "payments" && <Payments budget={budget} currency={currency} stopNames={stopNames} />}
           {tab === "cash" && <CashView budget={budget} currency={currency} stopNames={stopNames} />}
+          {tab === "spending" && spending && (
+            <SpendingView
+              tripId={tripId}
+              budget={budget}
+              spending={spending}
+              stopNames={stopNames}
+              onAdd={() => onAddSpending()}
+              onEdit={onEditExpense}
+            />
+          )}
 
           {tab === "estimate" && (
             <>
@@ -240,6 +263,7 @@ export function BudgetCard({
             tripId={tripId}
             travelers={budget.travelers}
             childAges={budget.childAges}
+            names={people.filter((p) => !p.child).map((p) => p.name)}
           />
 
           <Breakdown
@@ -248,6 +272,7 @@ export function BudgetCard({
             currency={currency}
             extrasLoading={extrasStatus === "loading"}
             profileGaps={profileGaps}
+            people={people}
           />
 
           <div className="grid gap-5 sm:grid-cols-2">
@@ -334,12 +359,14 @@ function Breakdown({
   currency,
   extrasLoading,
   profileGaps,
+  people,
 }: {
   tripId: string;
   budget: BudgetSummary;
   currency: string;
   extrasLoading: boolean;
   profileGaps: ProfileGaps;
+  people: Person[];
 }) {
   const [editing, setEditing] = useState<string | null>(null);
   const [booking, setBooking] = useState<string | null>(null);
@@ -399,6 +426,7 @@ function Breakdown({
                 travelers={travelers}
                 nights={budget.nights}
                 days={budget.byDay.length}
+                people={people}
                 onDone={() => setBooking(null)}
               />
             </li>
@@ -772,6 +800,244 @@ function Payments({ budget, currency, stopNames }: { budget: BudgetSummary; curr
   );
 }
 
+/** Spent so far against the estimate, the log, and who owes whom. */
+function SpendingView({
+  tripId,
+  budget,
+  spending,
+  stopNames,
+  onAdd,
+  onEdit,
+}: {
+  tripId: string;
+  budget: BudgetSummary;
+  spending: SpendingSummary;
+  stopNames: Record<string, string>;
+  onAdd: () => void;
+  onEdit: (expense: Expense) => void;
+}) {
+  const { currency } = spending;
+  const [error, setError] = useState<string | null>(null);
+  const [saving, startSaving] = useTransition();
+  const name = (id: string) => spending.people.find((p) => p.id === id)?.name ?? "Former traveller";
+  const adults = spending.people.filter((p) => !p.child);
+  const over = spending.spent > budget.total.max;
+  const home = budget.home;
+  const days = new Map(budget.byDay.map((d) => [d.dayNumber, d]));
+
+  function settle(transfer: SpendingSummary["transfers"][number]) {
+    setError(null);
+    startSaving(async () => {
+      const result = await saveExpense(tripId, {
+        id: null,
+        kind: "settlement",
+        dayNumber: null,
+        label: `${name(transfer.from)} paid ${name(transfer.to)}`,
+        category: "other",
+        amount: Math.round(transfer.amount * 100) / 100,
+        currency,
+        activityId: null,
+        paidBy: transfer.from,
+        shares: { [transfer.to]: 1 },
+        method: null,
+        note: "",
+      });
+      if (result.error) setError(result.error);
+    });
+  }
+
+  const groups = [...new Set(spending.expenses.map((e) => e.dayNumber))];
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-lg font-bold tabular-nums">
+            Spent {actual(spending.spent, currency)}
+            <span className="text-sm font-normal text-fg-muted"> of ≈ {formatMoneyRange(budget.total, currency)}</span>
+          </p>
+          <p className="text-xs text-fg-subtle tabular-nums">
+            {home && `≈ ${actual(spending.spent * home.rate, home.currency)} · `}
+            Logged spending plus what&apos;s paid on bookings
+          </p>
+        </div>
+        {spending.spent > 0 && (
+          <span className={`badge ${over ? "badge-danger" : "badge-success"}`}>{over ? "Over the estimate" : "Within the estimate"}</span>
+        )}
+      </div>
+
+      <button type="button" className="btn btn-primary btn-sm" onClick={onAdd}>
+        <Plus className="size-4" aria-hidden /> Add spending
+      </button>
+
+      <div className="grid gap-5 sm:grid-cols-2">
+        <div>
+          <h3 className="stat-label">By day</h3>
+          <ul className="mt-2 space-y-2">
+            {spending.beforeTrip > 0 && (
+              <li className="flex justify-between gap-3 tabular-nums">
+                <span className="text-fg-muted">Before the trip</span>
+                <span>{actual(spending.beforeTrip, currency)}</span>
+              </li>
+            )}
+            {spending.byDay.map((day) => (
+              <li key={day.dayNumber}>
+                <div className="flex justify-between gap-3 tabular-nums">
+                  <span className="text-fg-muted">Day {day.dayNumber}</span>
+                  <span>
+                    {actual(day.spent, currency)}
+                    <span className="text-xs text-fg-subtle"> / ≈ {formatMoneyRange(day.estimate, currency)}</span>
+                  </span>
+                </div>
+                <Meter value={day.spent} max={day.estimate.max} />
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <h3 className="stat-label">By type</h3>
+          <ul className="mt-2 space-y-2">
+            {spending.byCategory.map((entry) => (
+              <li key={entry.category}>
+                <div className="flex justify-between gap-3 tabular-nums">
+                  <span className="text-fg-muted">{EXPENSE_LABEL[entry.category]}</span>
+                  <span>
+                    {actual(entry.spent, currency)}
+                    <span className="text-xs text-fg-subtle"> / ≈ {formatMoneyRange(entry.estimate, currency)}</span>
+                  </span>
+                </div>
+                <Meter value={entry.spent} max={entry.estimate.max} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+
+      {adults.length > 1 && (
+        <div>
+          <h3 className="stat-label">Split</h3>
+          <ul className="mt-2 divide-y">
+            {spending.balances.map((b) => (
+              <li key={b.personId} className="flex flex-wrap items-baseline justify-between gap-x-3 py-1.5 tabular-nums">
+                <span className="font-medium">{name(b.personId)}</span>
+                <span className="text-xs text-fg-muted">
+                  paid {actual(b.paid, currency)} · share {actual(b.share, currency)} ·{" "}
+                  <span className={b.balance > 0.5 ? "text-success" : b.balance < -0.5 ? "text-danger" : ""}>
+                    {b.balance > 0.5
+                      ? `owed ${actual(b.balance, currency)}`
+                      : b.balance < -0.5
+                        ? `owes ${actual(-b.balance, currency)}`
+                        : "square"}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          {spending.transfers.length > 0 ? (
+            <ul className="mt-3 space-y-2">
+              {spending.transfers.map((t) => (
+                <li key={`${t.from}-${t.to}`} className="panel-muted flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                  <span>
+                    <span className="font-medium">{name(t.from)}</span> pays{" "}
+                    <span className="font-medium">{name(t.to)}</span>{" "}
+                    <span className="tabular-nums">{formatMoneyExact(Math.round(t.amount), currency)}</span>
+                  </span>
+                  <button type="button" className="btn btn-soft btn-sm" disabled={saving} onClick={() => settle(t)}>
+                    Mark as settled
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            spending.expenses.length > 0 && <p className="mt-2 text-sm text-fg-muted">Everyone&apos;s square.</p>
+          )}
+          <p className="mt-2 text-xs text-fg-subtle">
+            Converted to {currency} at European Central Bank rates. The app only tracks who owes whom; no money moves.
+          </p>
+          {error && (
+            <p role="alert" className="mt-1 text-xs text-danger">
+              {error}
+            </p>
+          )}
+        </div>
+      )}
+
+      <div>
+        <h3 className="stat-label">Log</h3>
+        {spending.expenses.length === 0 ? (
+          <p className="mt-1 text-fg-muted">
+            Nothing logged yet. Add what you spend as you go, or use <span className="font-medium">Log spending</span> on a
+            stop.
+          </p>
+        ) : (
+          groups.map((dayNumber) => (
+            <div key={dayNumber ?? "before"} className="mt-2">
+              <p className="text-xs font-semibold text-fg-subtle">
+                {dayNumber === null ? "Before the trip" : `Day ${dayNumber}${days.get(dayNumber) ? "" : " (no longer in the plan)"}`}
+              </p>
+              <ul className="divide-y">
+                {spending.expenses
+                  .filter((e) => e.dayNumber === dayNumber)
+                  .map((e) => {
+                    const forWhom = Object.keys(e.shares).filter((id) => e.shares[id] > 0);
+                    return (
+                      <li key={e.id}>
+                        <button
+                          type="button"
+                          onClick={() => onEdit(e)}
+                          className="flex w-full items-baseline justify-between gap-3 py-2 text-left hover:bg-surface-muted/60"
+                        >
+                          <span className="min-w-0">
+                            <span className="font-medium">{e.label}</span>
+                            <span className="block text-xs text-fg-muted">
+                              {e.kind === "settlement"
+                                ? "Settle-up"
+                                : [
+                                    EXPENSE_LABEL[e.category],
+                                    e.activityId && stopNames[e.activityId],
+                                    adults.length > 1 && `${name(e.paidBy)} paid`,
+                                    adults.length > 1 && forWhom.length < adults.length && `for ${forWhom.map(name).join(", ")}`,
+                                    e.method,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" · ")}
+                            </span>
+                          </span>
+                          <span className="shrink-0 tabular-nums">{formatMoneyExact(e.amount, e.currency)}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+              </ul>
+            </div>
+          ))
+        )}
+        {spending.unconverted > 0 && (
+          <p className="mt-2 text-xs text-warning">
+            {spending.unconverted} entr{spending.unconverted === 1 ? "y" : "ies"} in a currency that can&apos;t be converted
+            right now, so left out of the sums.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Real spending, shown to the unit rather than rounded like an estimate. */
+function actual(amount: number, currency: string): string {
+  return formatMoneyExact(Math.round(amount), currency);
+}
+
+function Meter({ value, max }: { value: number; max: number }) {
+  if (max <= 0 && value <= 0) return null;
+  const pct = max > 0 ? Math.min(100, (value / max) * 100) : 100;
+  return (
+    <div className="mt-1 h-1.5 rounded-full bg-surface-muted">
+      <div className={`h-full rounded-full ${value > max ? "bg-danger" : "bg-accent"}`} style={{ width: `${pct}%` }} />
+    </div>
+  );
+}
+
 /** How much cash to bring, by day: stops usually paid in cash and the cash share of daily spending. */
 function CashView({ budget, currency, stopNames }: { budget: BudgetSummary; currency: string; stopNames: Record<string, string> }) {
   const { cash } = budget;
@@ -847,15 +1113,29 @@ function Group({ title, tone, children }: { title: string; tone?: string; childr
 }
 
 /** Who's going: adults and each child's age, so children get child prices. */
-function Travelers({ tripId, travelers, childAges }: { tripId: string; travelers: number; childAges: number[] }) {
+function Travelers({
+  tripId,
+  travelers,
+  childAges,
+  names,
+}: {
+  tripId: string;
+  travelers: number;
+  childAges: number[];
+  names: string[];
+}) {
   const [editing, setEditing] = useState(false);
   const [adults, setAdults] = useState(Math.max(1, travelers - childAges.length));
+  const custom = (list: string[]) => list.map((n, i) => (n === (i === 0 ? "You" : `Traveller ${i + 1}`) ? "" : n));
+  const [nameList, setNameList] = useState(() => custom(names));
   const [ages, setAges] = useState(childAges);
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
 
   const summary = [
-    `${travelers - childAges.length} adult${travelers - childAges.length === 1 ? "" : "s"}`,
+    names.some((n, i) => n !== (i === 0 ? "You" : `Traveller ${i + 1}`))
+      ? names.join(", ")
+      : `${travelers - childAges.length} adult${travelers - childAges.length === 1 ? "" : "s"}`,
     childAges.length > 0 &&
       `${childAges.length === 1 ? "1 child" : `${childAges.length} children`} (${childAges.length === 1 ? "age" : "ages"} ${childAges.join(", ")})`,
   ]
@@ -884,7 +1164,11 @@ function Travelers({ tripId, travelers, childAges }: { tripId: string; travelers
         e.preventDefault();
         setError(null);
         startSaving(async () => {
-          const result = await setTravelers(tripId, { adults, childAges: ages });
+          const result = await setTravelers(tripId, {
+            adults,
+            childAges: ages,
+            names: Array.from({ length: adults }, (_, i) => nameList[i]?.trim() ?? ""),
+          });
           if (result.error) setError(result.error);
           else setEditing(false);
         });
@@ -902,6 +1186,20 @@ function Travelers({ tripId, travelers, childAges }: { tripId: string; travelers
           className="input w-20 tabular-nums"
         />
       </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="w-20 text-fg-muted">Names</span>
+        {Array.from({ length: adults }, (_, i) => (
+          <input
+            key={i}
+            aria-label={`Name of adult ${i + 1}`}
+            value={nameList[i] ?? ""}
+            onChange={(e) => setNameList(Array.from({ length: adults }, (_, j) => (j === i ? e.target.value : (nameList[j] ?? ""))))}
+            placeholder={i === 0 ? "You" : `Traveller ${i + 1}`}
+            maxLength={40}
+            className="input w-32"
+          />
+        ))}
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         <span className="w-20 text-fg-muted">Children</span>
         {ages.map((age, i) => (
@@ -946,6 +1244,7 @@ function Travelers({ tripId, travelers, childAges }: { tripId: string; travelers
             setEditing(false);
             setAdults(Math.max(1, travelers - childAges.length));
             setAges(childAges);
+            setNameList(custom(names));
           }}
           className="btn btn-ghost btn-sm"
         >
