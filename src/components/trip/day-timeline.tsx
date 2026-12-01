@@ -29,6 +29,7 @@ import { normalizeTime } from "@/lib/dates";
 import { formatMoneyRange } from "@/lib/money";
 import { setStopCost } from "@/lib/trips/actions";
 import type {
+  BudgetSummary,
   Money,
   PlaceInfo,
   SnapshotActivity,
@@ -53,6 +54,8 @@ type Props = {
   travelStatus: string | null;
   /** Japan: Google's API has no train or bus routes there (transit is Claude's estimate). */
   noTransitData: boolean;
+  /** Claude's prices for stops the plan doesn't price, by activity id. */
+  stopGuesses: BudgetSummary["stopGuesses"];
   /** Estimated spend per person that day (stops, meals, getting around), once costs are known. */
   dayCost?: { currency: string; perPerson?: Money };
   focusId: string | null;
@@ -67,6 +70,7 @@ export function DayTimeline({
   travel,
   travelStatus,
   noTransitData,
+  stopGuesses,
   dayCost,
   focusId,
   onFocus,
@@ -120,6 +124,7 @@ export function DayTimeline({
                 )}
                 <ActivityRow
                   tripId={tripId}
+                  guess={stopGuesses[activity.id]}
                   activity={activity}
                   place={activity.placeId ? places[activity.placeId] : undefined}
                   number={numbers.get(activity.id)}
@@ -363,6 +368,7 @@ function formatKm(meters: number): string {
 
 function ActivityRow({
   tripId,
+  guess,
   activity,
   place,
   number,
@@ -370,6 +376,7 @@ function ActivityRow({
   onFocus,
 }: {
   tripId: string;
+  guess?: BudgetSummary["stopGuesses"][string];
   activity: SnapshotActivity;
   place?: PlaceInfo;
   number?: number;
@@ -422,7 +429,7 @@ function ActivityRow({
         )}
 
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-fg-muted">
-            <StopPrice key={activity.costEstimate ?? ""} tripId={tripId} activity={activity} />
+            <StopPrice key={activity.costEstimate ?? ""} tripId={tripId} activity={activity} guess={guess} />
             {place?.rating != null && (
               <span className="flex items-center gap-1 tabular-nums">
                 <Star className="size-3.5 fill-current text-warning" aria-hidden />
@@ -472,7 +479,16 @@ function ActivityRow({
  * A stop's price note, with the traveler's own price on demand ("¥2,500 pp", "€30 for both").
  * Saved as the stop's cost note and read into the budget like the planner's.
  */
-function StopPrice({ tripId, activity }: { tripId: string; activity: SnapshotActivity }) {
+function StopPrice({
+  tripId,
+  activity,
+  guess,
+}: {
+  tripId: string;
+  activity: SnapshotActivity;
+  /** Claude's price when the plan's note gives none. */
+  guess?: BudgetSummary["stopGuesses"][string];
+}) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(activity.costEstimate ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -483,6 +499,34 @@ function StopPrice({ tripId, activity }: { tripId: string; activity: SnapshotAct
     setValue(activity.costEstimate ?? "");
     setError(null);
     setEditing(true);
+  }
+
+  const guessText = guess
+    ? guess.max === 0
+      ? "Free"
+      : `≈ ${formatMoneyRange(guess, guess.currency)}${guess.per === "person" ? " pp" : ""}`
+    : null;
+
+  if (!editing && guessText) {
+    return (
+      <span className="flex items-center gap-1">
+        <Wallet className="size-3.5" aria-hidden />
+        {activity.costEstimate && <span className="text-fg-subtle">{activity.costEstimate} ·</span>}
+        <span className="tabular-nums">{guessText}</span>
+        <span className="badge h-4 px-1.5 text-[0.625rem]" title="Claude's guess: the plan gives no price">
+          estimate
+        </span>
+        <button
+          type="button"
+          onClick={open}
+          aria-label={`Edit the price of ${activity.title}`}
+          title="Enter the price"
+          className="rounded-full p-1 text-fg-subtle transition-colors hover:bg-surface-muted hover:text-fg"
+        >
+          <Pencil className="size-3" aria-hidden />
+        </button>
+      </span>
+    );
   }
 
   if (!editing) {
