@@ -70,7 +70,7 @@ type Props = {
   /** Opens the spending form for a stop. */
   onLogSpending: (activity: SnapshotActivity) => void;
   /** Estimated spend per person that day (stops, meals, getting around), once costs are known. */
-  dayCost?: { currency: string; perPerson?: Money; cash?: Money; spent?: number };
+  dayCost?: { currency: string; perPerson?: Money; cash?: Money; spent?: number; limit?: "may" | "over" };
   focusId: string | null;
   onFocus: (id: string) => void;
 };
@@ -112,6 +112,14 @@ export function DayTimeline({
           <span className="badge tabular-nums">
             {count} stop{count === 1 ? "" : "s"}
           </span>
+          {dayCost?.limit && (
+            <span
+              className={`badge h-5 text-[0.6875rem] ${dayCost.limit === "over" ? "badge-danger" : "badge-warning"}`}
+              title="Compared with your daily limit"
+            >
+              {dayCost.limit === "over" ? "Over limit" : "May go over limit"}
+            </span>
+          )}
           {dayCost?.perPerson && dayCost.perPerson.max > 0 && (
             <span className="text-xs text-fg-subtle tabular-nums" title="Estimated spend per person: stops, meals and getting around">
               ≈ {formatMoneyRange(dayCost.perPerson, dayCost.currency)} pp

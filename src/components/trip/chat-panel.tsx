@@ -16,9 +16,15 @@ const SUGGESTIONS = [
   "Replace the museum with something outdoors",
 ];
 
-type Props = { tripId: string; messages: ChatMessageView[]; className?: string };
+type Props = {
+  tripId: string;
+  messages: ChatMessageView[];
+  className?: string;
+  /** Lets other parts of the page send a message (e.g. "Make it cheaper"). */
+  sendRef?: React.RefObject<((text: string) => void) | null>;
+};
 
-export function ChatPanel({ tripId, messages, className = "" }: Props) {
+export function ChatPanel({ tripId, messages, className = "", sendRef }: Props) {
   const router = useRouter();
   const [input, setInput] = useState("");
   const [pending, setPending] = useState<{ text: string; status: string } | null>(null);
@@ -71,6 +77,14 @@ export function ChatPanel({ tripId, messages, className = "" }: Props) {
     });
   }
 
+  useEffect(() => {
+    if (!sendRef) return;
+    sendRef.current = (text: string) => void send(text);
+    return () => {
+      sendRef.current = null;
+    };
+  });
+
   function undo(messageId: string) {
     setError(null);
     startUndo(async () => {
@@ -80,7 +94,7 @@ export function ChatPanel({ tripId, messages, className = "" }: Props) {
   }
 
   return (
-    <section className={`card flex flex-col overflow-hidden ${className}`}>
+    <section id="trip-chat" className={`card flex flex-col overflow-hidden ${className}`}>
       <header className="card-header">
         <div className="flex items-center gap-2.5">
           <LogoMark className="size-8 rounded-full" />
