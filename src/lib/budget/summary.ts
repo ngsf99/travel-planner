@@ -2,11 +2,14 @@
 
 import type {
   ActivityCategory,
+  Booking,
   BudgetSummary,
+  CostBasis,
   ExtraLine,
   ItinerarySnapshot,
   Money,
   ParsedCost,
+  PaymentItem,
   TripExtras,
 } from "@/lib/trips/types";
 
@@ -38,50 +41,46 @@ type Input = {
   extras: TripExtras | null;
   extrasPending: boolean;
   stopsPending: boolean;
+  bookings: Booking[];
+  /** Today, YYYY-MM-DD, for overdue payments. */
+  today: string;
 };
 
 const ZERO: Money = { min: 0, max: 0 };
 const add = (a: Money, b: Money): Money => ({ min: a.min + b.min, max: a.max + b.max });
 const times = (m: Money, n: number): Money => ({ min: m.min * n, max: m.max * n });
 const divide = (m: Money, n: number): Money => ({ min: m.min / n, max: m.max / n });
+const exact = (n: number): Money => ({ min: n, max: n });
 
-/** The estimates with the traveler's overrides applied, then the traveler's own items. */
-function resolveLines(extras: TripExtras | null): Omit<ExtraLine, "total">[] {
+/** Kinds of trip cost spent day to day rather than booked. */
+const DAY_TO_DAY = new Set(["getting_around", "meals", "tips"]);
+
+/** The estimates with the traveler's overrides and bookings applied, then the traveler's own items. */
+function resolveLines(extras: TripExtras | null, bookings: Map<string, Booking>): Omit<ExtraLine, "total">[] {
   const lines: Omit<ExtraLine, "total">[] = [];
   for (const estimate of extras?.estimates ?? []) {
+    const booking = bookings.get(`cost:${estimate.id}`);
     const override = extras?.overrides?.[estimate.id];
-    lines.push(
-      override
-        ? {
-            id: estimate.id,
-            kind: estimate.id,
-            label: estimate.label,
-            note: estimate.note || null,
-            basis: override.basis,
-            source: "you",
-            off: override.basis === null,
-            estimate,
-          }
-        : {
-            id: estimate.id,
-            kind: estimate.id,
-            label: estimate.label,
-            note: estimate.note || null,
-            basis: estimate.basis,
-            source: "estimate",
-            off: false,
-            estimate,
-          },
-    );
+    const line = {
+      id: estimate.id,
+      kind: estimate.id,
+      label: estimate.label,
+      note: estimate.note || null,
+      estimate,
+    };
+    if (booking) lines.push({ ...line, basis: booking.basis, source: "booked", off: false });
+    else if (override) lines.push({ ...line, basis: override.basis, source: "you", off: override.basis === null });
+    else lines.push({ ...line, basis: estimate.basis, source: "estimate", off: false });
   }
   for (const item of extras?.items ?? []) {
+    const booking = bookings.get(`cost:${item.id}`);
     lines.push({
       id: item.id,
       kind: "custom",
       label: item.label,
       note: null,
-      basis: item.basis,
-      source: "you",
+      basis: booking?.basis ?? item.basis,
+      source: booking ? "booked" : "you",
       off: false,
       estimate: null,
     });
@@ -91,17 +90,21 @@ function resolveLines(extras: TripExtras | null): Omit<ExtraLine, "total">[] {
 
 /**
  * Adds up the whole trip in the trip currency: the stops (per-person prices times travelers,
- * shared prices once), the trip costs outside the stops (estimated or the traveler's own), and a
- * buffer on top. Amounts in other currencies are converted when a rate is available; stops and
- * lines that can't be converted are left out and counted, rather than skewing the total.
+ * shared prices once, children at their own prices), the trip costs outside the stops (estimated,
+ * the traveler's own, or booked), card fees on foreign spending, and a buffer on top. Amounts in
+ * other currencies are converted when a rate is available; stops and lines that can't be
+ * converted are left out and counted, rather than skewing the total. Also works out the
+ * payments (booked, paid, due when) and the cash to bring.
  */
 export function summarizeBudget(input: Input): BudgetSummary {
   const { snapshot, parsed, currency, rates } = input;
   const travelers = Math.max(1, input.travelers);
   const childAges = input.childAges.slice(0, travelers);
   const adults = travelers - childAges.length;
-  const nights = Math.max(0, snapshot.days.length - 1);
+  const dayCount = snapshot.days.length;
+  const nights = Math.max(0, dayCount - 1);
   const guesses = input.extras?.stopEstimates?.stops ?? {};
+  const bookings = new Map(input.bookings.map((b) => [b.itemKey, b]));
   const toMain = (amount: number, from: string): number | null => {
     if (from === currency) return amount;
     const rate = rates?.rates[from];
@@ -118,12 +121,24 @@ export function summarizeBudget(input: Input): BudgetSummary {
     if (from !== input.homeCurrency) foreign = add(foreign, m);
     return m;
   };
+  /** A booking's whole amount in its own currency (everyone, every night or day it covers). */
+  const bookingTotal = (basis: CostBasis) =>
+    basis.amount.max *
+    (basis.per === "person" ? travelers : 1) *
+    (basis.unit === "night" ? nights : basis.unit === "day" ? dayCount : 1);
+
+  const dayToDay = new Map<number, Money>();
+  const cashByDay = new Map<number, Money>();
+  const addTo = (map: Map<number, Money>, dayNumber: number, m: Money) =>
+    map.set(dayNumber, add(map.get(dayNumber) ?? ZERO, m));
+  const cashStops: string[] = [];
 
   // Stops
   let stops: Money = ZERO;
   const stopsByDay = new Map<number, Money>();
   const byCategory = new Map<ActivityCategory, Money>();
   const stopGuesses: BudgetSummary["stopGuesses"] = {};
+  const stopDay = new Map<string, number>();
   let priced = 0;
   let free = 0;
   let unpriced = 0;
@@ -132,6 +147,26 @@ export function summarizeBudget(input: Input): BudgetSummary {
   for (const day of snapshot.days) {
     let dayTotal: Money = ZERO;
     for (const activity of day.activities) {
+      stopDay.set(activity.id, day.dayNumber);
+      const guess = guesses[activity.id];
+      const booking = bookings.get(`stop:${activity.id}`);
+      const paysCash = booking?.method ? booking.method === "cash" : guess?.payment === "cash";
+
+      if (booking) {
+        // The booked price, whatever the plan said; its cash is worked out with the payments.
+        const amount = convert(exact(bookingTotal(booking.basis)), booking.basis.currency);
+        if (!amount) {
+          unpriced++;
+          continue;
+        }
+        if (paysCash) cashStops.push(activity.id);
+        priced++;
+        const total = spend(amount, booking.basis.currency);
+        dayTotal = add(dayTotal, total);
+        byCategory.set(activity.category, add(byCategory.get(activity.category) ?? ZERO, total));
+        continue;
+      }
+
       const text = activity.costEstimate?.trim();
       const cost = text ? parsed.get(text) : undefined;
       if (text && !cost) continue; // not read yet
@@ -139,7 +174,6 @@ export function summarizeBudget(input: Input): BudgetSummary {
         free++;
         continue;
       }
-      const guess = guesses[activity.id];
       let parts = cost?.parts ?? [];
       let isGuess = false;
       if (parts.length === 0 && guess?.adult) {
@@ -180,6 +214,11 @@ export function summarizeBudget(input: Input): BudgetSummary {
       }
       if (isGuess) estimated++;
       else priced++;
+      if (paysCash) {
+        cashStops.push(activity.id);
+        addTo(cashByDay, day.dayNumber, stop);
+      }
+      addTo(dayToDay, day.dayNumber, stop);
       dayTotal = add(dayTotal, stop);
       byCategory.set(activity.category, add(byCategory.get(activity.category) ?? ZERO, stop));
     }
@@ -187,38 +226,66 @@ export function summarizeBudget(input: Input): BudgetSummary {
     stopsByDay.set(day.dayNumber, dayTotal);
   }
 
+  // Bookings for stops no longer in the plan: the money is still spent, so it still counts.
+  for (const booking of input.bookings) {
+    if (!booking.itemKey.startsWith("stop:") || stopDay.has(booking.itemKey.slice(5))) continue;
+    const amount = convert(exact(bookingTotal(booking.basis)), booking.basis.currency);
+    if (amount) stops = add(stops, spend(amount, booking.basis.currency));
+  }
+
   // Trip costs outside the stops
   const extraByDay = new Map<number, Money>();
-  const addToDay = (dayNumber: number, m: Money) => extraByDay.set(dayNumber, add(extraByDay.get(dayNumber) ?? ZERO, m));
+  const notBooked: BudgetSummary["payments"]["notBooked"] = [];
+  let tipsCash: Money = ZERO;
 
-  const extras: ExtraLine[] = resolveLines(currency ? input.extras : null).map((line) => {
+  const extras: ExtraLine[] = resolveLines(currency ? input.extras : null, bookings).map((line) => {
     const { basis } = line;
     if (line.off || !basis) return { ...line, total: null };
+    const booked = line.source === "booked";
+    const cashShare = booked ? 0 : (line.estimate?.cashShare ?? 0);
     // Children count at Claude's share of the adult amount while the estimate is the one used.
     const childShare = line.source === "estimate" ? (line.estimate?.childShare ?? 1) : 1;
     const party = basis.per === "person" ? adults + childAges.length * childShare : 1;
+
+    const perDayOf = (dayNumber: number, group: Money) => {
+      addTo(extraByDay, dayNumber, group);
+      if (!booked) addTo(dayToDay, dayNumber, group);
+      if (cashShare > 0) addTo(cashByDay, dayNumber, times(group, cashShare));
+    };
+
+    let total: Money;
     // Claude's per-day amounts, used only while the estimate is the one counted.
     const days = line.source === "estimate" ? line.estimate?.days : undefined;
     if (days?.length) {
-      let total: Money = ZERO;
+      total = ZERO;
       for (const day of days) {
         const amount = convert(day.amount, basis.currency);
         if (!amount) return { ...line, total: null };
         const group = times(amount, party);
-        addToDay(day.dayNumber, group);
+        perDayOf(day.dayNumber, group);
         total = add(total, group);
       }
-      return { ...line, total: spend(total, basis.currency) };
+    } else {
+      const amount = convert(basis.amount, basis.currency);
+      if (!amount) return { ...line, total: null };
+      const each = times(amount, party);
+      if (basis.unit === "day") {
+        for (const day of snapshot.days) perDayOf(day.dayNumber, each);
+        total = times(each, dayCount);
+      } else {
+        total = basis.unit === "night" ? times(each, nights) : each;
+      }
     }
-    const amount = convert(basis.amount, basis.currency);
-    if (!amount) return { ...line, total: null };
-    const each = times(amount, party);
-    if (basis.unit === "day") {
-      for (const day of snapshot.days) addToDay(day.dayNumber, each);
-      return { ...line, total: spend(times(each, snapshot.days.length), basis.currency) };
+    if (line.kind === "tips" && cashShare > 0) tipsCash = add(tipsCash, times(total, cashShare));
+    if (!booked && !DAY_TO_DAY.has(line.kind) && basis.unit !== "day") {
+      notBooked.push({ key: `cost:${line.id}`, label: line.label, total });
     }
-    return { ...line, total: spend(basis.unit === "night" ? times(each, nights) : each, basis.currency) };
+    return { ...line, total: spend(total, basis.currency) };
   });
+  // Tips are spread over the days for cash.
+  if (tipsCash.max > 0 && dayCount > 0) {
+    for (const day of snapshot.days) addTo(cashByDay, day.dayNumber, divide(tipsCash, dayCount));
+  }
 
   const spent = extras.reduce((sum, line) => (line.total ? add(sum, line.total) : sum), stops);
   const feePercent = Math.min(10, Math.max(0, input.cardFeePercent || 0));
@@ -228,10 +295,46 @@ export function summarizeBudget(input: Input): BudgetSummary {
   const buffer = { percent, total: times(beforeBuffer, percent / 100) };
   const total = add(beforeBuffer, buffer.total);
 
+  // Payments
+  const firstDay = snapshot.days[0]?.dayNumber ?? null;
+  const dayOfDate = (date: string | null) => snapshot.days.find((d) => d.date === date)?.dayNumber ?? null;
+  let bookedSum = 0;
+  let paidSum = 0;
+  const items: PaymentItem[] = input.bookings.map((booking) => {
+    const kind = booking.itemKey.startsWith("stop:") ? "stop" : "cost";
+    const all = bookingTotal(booking.basis);
+    const paid = booking.paidStatus === "full" ? all : booking.paidStatus === "part" ? Math.min(all, booking.paidAmount) : 0;
+    const remaining = Math.max(0, all - paid);
+    const removed = kind === "stop" && !stopDay.has(booking.itemKey.slice(5));
+    const onArrival = booking.payAt === "at_checkin" || booking.payAt === "on_arrival" ? firstDay : null;
+    const dayNumber =
+      (kind === "stop" ? stopDay.get(booking.itemKey.slice(5)) : undefined) ?? dayOfDate(booking.dueDate) ?? onArrival;
+    bookedSum += toMain(all, booking.basis.currency) ?? 0;
+    paidSum += toMain(paid, booking.basis.currency) ?? 0;
+    // Cash still to hand over during the trip.
+    if (remaining > 0 && booking.method === "cash" && booking.payAt !== "online") {
+      const cash = convert(exact(remaining), booking.basis.currency);
+      if (cash) addTo(cashByDay, dayNumber ?? firstDay ?? 1, cash);
+    }
+    return {
+      ...booking,
+      kind,
+      dayNumber,
+      total: all,
+      paid,
+      remaining,
+      status: remaining <= 0 ? "paid" : booking.dueDate && booking.dueDate < input.today ? "overdue" : "due",
+      removed,
+    };
+  });
+
   const homeRate = input.homeCurrency !== currency ? rates?.rates[input.homeCurrency] : undefined;
   const target = input.target
     ? { ...input.target, inTripCurrency: currency ? toMain(input.target.amount, input.target.currency) : null }
     : null;
+  const byDayOf = (map: Map<number, Money>) =>
+    snapshot.days.map((day) => ({ dayNumber: day.dayNumber, total: map.get(day.dayNumber) ?? ZERO }));
+  const cashDays = byDayOf(cashByDay);
 
   return {
     currency,
@@ -263,5 +366,19 @@ export function summarizeBudget(input: Input): BudgetSummary {
     estimated,
     stopGuesses,
     stopsPending: input.stopsPending,
+    payments: {
+      booked: bookedSum,
+      paid: paidSum,
+      toPay: { min: Math.max(0, total.min - paidSum), max: Math.max(0, total.max - paidSum) },
+      items: items.sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999")),
+      notBooked,
+      dayToDay: byDayOf(dayToDay),
+    },
+    cash: {
+      total: cashDays.reduce((sum, day) => add(sum, day.total), ZERO),
+      byDay: cashDays,
+      tip: input.extras?.cashTip ?? null,
+      stops: cashStops,
+    },
   };
 }

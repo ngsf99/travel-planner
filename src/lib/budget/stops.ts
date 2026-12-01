@@ -8,7 +8,7 @@ import type { ItinerarySnapshot, ParsedCost, StopEstimate, TripBrief } from "@/l
 import { saveExtras } from "./extras";
 
 /** Bump when the stop-estimate prompt or its output changes. */
-const STOPS_VERSION = 1;
+const STOPS_VERSION = 2;
 /** Stops per Claude call. */
 const BATCH = 60;
 
@@ -33,12 +33,14 @@ export type StopRequest = {
   needsPrice: boolean;
   /** Children are coming and the price is (or may be) per person. */
   needsChildPrices: boolean;
+  /** It costs something, so whether it's paid in cash matters. */
+  needsPayment: boolean;
 };
 
 /**
  * Stops that need a guess: no usable price (except hotel and transport stops, which the trip
- * costs already cover), and, when children come, every per-person price. Only meaningful once
- * every cost note has been read.
+ * costs already cover), children's prices for per-person prices, and whether paid stops are
+ * usually paid in cash. Only meaningful once every cost note has been read.
  */
 export function stopRequests(snapshot: ItinerarySnapshot, parsed: Map<string, ParsedCost>, childAges: number[]): StopRequest[] {
   const requests: StopRequest[] = [];
@@ -51,7 +53,8 @@ export function stopRequests(snapshot: ItinerarySnapshot, parsed: Map<string, Pa
       const needsPrice = noPrice && activity.category !== "lodging" && activity.category !== "transport";
       const perPerson = cost?.parts.some((part) => part.per === "person") ?? false;
       const needsChildPrices = childAges.length > 0 && (perPerson || needsPrice);
-      if (needsPrice || needsChildPrices) {
+      const needsPayment = !noPrice || needsPrice;
+      if (needsPrice || needsChildPrices || needsPayment) {
         requests.push({
           activityId: activity.id,
           day: day.dayNumber,
@@ -60,6 +63,7 @@ export function stopRequests(snapshot: ItinerarySnapshot, parsed: Map<string, Pa
           cost: text,
           needsPrice,
           needsChildPrices,
+          needsPayment,
         });
       }
     }
@@ -114,6 +118,7 @@ export async function fillStopEstimates(input: {
         currency,
         adult: price && answer.price ? (answer.price.free ? { min: 0, max: 0, per: "person" } : { ...price, per: answer.price.per }) : null,
         children: children.length === trip.childAges.length && children.length > 0 ? children : null,
+        payment: answer.payment,
       };
     }
   }

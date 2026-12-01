@@ -62,6 +62,14 @@ export function TripWorkspace({
   const stopsStatus = useBackgroundFill(trip, budget.stopsPending ? 1 : 0, fillStopGuesses, STOPS_OFFLINE);
 
   const day = snapshot.days.find((d) => d.dayNumber === selectedDay) ?? snapshot.days[0];
+  const stopNames = useMemo(
+    () => Object.fromEntries(snapshot.days.flatMap((d) => d.activities.map((a) => [a.id, a.title]))),
+    [snapshot],
+  );
+  const stopBookings = useMemo(
+    () => Object.fromEntries(budget.payments.items.filter((i) => i.kind === "stop").map((i) => [i.itemKey.slice(5), i])),
+    [budget.payments.items],
+  );
 
   // Number the stops that have a map location, in visit order. Shared by the list and the map.
   const { points, numbers } = useMemo(() => {
@@ -111,6 +119,7 @@ export function TripWorkspace({
           stopsStatus={stopsStatus}
           homeCurrency={homeCurrency}
           profileGaps={profileGaps}
+          stopNames={stopNames}
         />
 
         <div role="tablist" aria-label="Days" className="segmented">
@@ -141,9 +150,16 @@ export function TripWorkspace({
           travelStatus={travelStatus}
           noTransitData={noTransitData}
           stopGuesses={budget.stopGuesses}
+          bookings={stopBookings}
+          cashStops={budget.cash.stops}
+          booking={{ currency: budget.currency ?? homeCurrency, travelers: budget.travelers, nights: budget.nights, days: budget.byDay.length }}
           dayCost={
             budget.currency
-              ? { currency: budget.currency, perPerson: budget.byDay.find((d) => d.dayNumber === day.dayNumber)?.perPerson }
+              ? {
+                  currency: budget.currency,
+                  perPerson: budget.byDay.find((d) => d.dayNumber === day.dayNumber)?.perPerson,
+                  cash: budget.cash.byDay.find((d) => d.dayNumber === day.dayNumber)?.total,
+                }
               : undefined
           }
           focusId={focusId}

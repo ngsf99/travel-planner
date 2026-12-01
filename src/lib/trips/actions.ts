@@ -8,7 +8,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { db } from "@/db";
-import { activities, chatMessages, travelerProfiles, trips, tripVersions } from "@/db/schema";
+import { activities, chatMessages, travelerProfiles, tripBookings, trips, tripVersions } from "@/db/schema";
 import { suggestClothing } from "@/lib/ai/clothing";
 import { AiError, describeAiFailure } from "@/lib/ai/client";
 import { readTripRequest } from "@/lib/ai/intake";
@@ -32,6 +32,9 @@ import {
   EXTRA_KINDS,
   isCurrency,
   PACES,
+  PAID_STATUSES,
+  PAY_AT,
+  PAY_METHODS,
   type Pace,
   type TravelerProfile,
   type TripWeather,
@@ -548,6 +551,72 @@ export async function setTravelers(tripId: string, input: unknown): Promise<{ er
     .update(trips)
     .set({ travelers: adults + childAges.length, childAges })
     .where(eq(trips.id, trip.id));
+  refresh();
+  return {};
+}
+
+const BookingInput = z.object({
+  itemKey: z.string().regex(/^(stop|cost):[\w-]{1,64}$/),
+  label: z.string().trim().min(1).max(120),
+  amount: z.number().min(0).max(1_000_000_000),
+  currency: z.string().refine(isCurrency, "Pick a currency from the list."),
+  per: z.enum(["person", "group"]),
+  unit: z.enum(COST_UNITS),
+  paidStatus: z.enum(PAID_STATUSES),
+  paidAmount: z.number().min(0).max(1_000_000_000),
+  dueDate: z.string().refine(isIsoDate, "Pick a valid date.").nullable(),
+  payAt: z.enum(PAY_AT).nullable(),
+  method: z.enum(PAY_METHODS).nullable(),
+  confirmation: z.string().trim().max(80),
+  notes: z.string().trim().max(500),
+});
+
+/** Marks a stop or trip cost as booked (or updates the booking): real price, what's paid, what's due. */
+export async function saveBooking(tripId: string, input: unknown): Promise<{ error?: string }> {
+  const user = await requireUser(`/trips/${tripId}`);
+  const trip = await getOwnedTrip(tripId, user.id);
+  if (!trip) return { error: "Trip not found." };
+  const parsed = BookingInput.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the booking and try again." };
+
+  const booking = parsed.data;
+  if (booking.itemKey.startsWith("stop:")) {
+    const activityId = booking.itemKey.slice(5);
+    const [found] = await db
+      .select({ id: activities.id })
+      .from(activities)
+      .where(and(eq(activities.id, activityId), eq(activities.tripId, trip.id)))
+      .limit(1);
+    if (!found) return { error: "That stop isn't in this trip any more." };
+  }
+  const values = {
+    label: booking.label,
+    amount: booking.amount,
+    currency: booking.currency,
+    per: booking.per,
+    unit: booking.unit,
+    paidStatus: booking.paidStatus,
+    paidAmount: booking.paidStatus === "part" ? booking.paidAmount : 0,
+    dueDate: booking.dueDate,
+    payAt: booking.payAt,
+    method: booking.method,
+    confirmation: booking.confirmation || null,
+    notes: booking.notes || null,
+  };
+  await db
+    .insert(tripBookings)
+    .values({ tripId: trip.id, itemKey: booking.itemKey, ...values })
+    .onConflictDoUpdate({ target: [tripBookings.tripId, tripBookings.itemKey], set: values });
+  refresh();
+  return {};
+}
+
+/** Removes a booking, so the item goes back to its estimate (or its plan price). */
+export async function removeBooking(tripId: string, itemKey: string): Promise<{ error?: string }> {
+  const user = await requireUser(`/trips/${tripId}`);
+  const trip = await getOwnedTrip(tripId, user.id);
+  if (!trip) return { error: "Trip not found." };
+  await db.delete(tripBookings).where(and(eq(tripBookings.tripId, trip.id), eq(tripBookings.itemKey, itemKey)));
   refresh();
   return {};
 }

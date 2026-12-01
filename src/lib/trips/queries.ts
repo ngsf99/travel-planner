@@ -3,7 +3,7 @@ import "server-only";
 import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
 
 import { db } from "@/db";
-import { activities, chatMessages, places, travelerProfiles, tripDays, trips } from "@/db/schema";
+import { activities, chatMessages, places, travelerProfiles, tripBookings, tripDays, trips } from "@/db/schema";
 import type { TripForPrompt } from "@/lib/ai/prompts";
 import { cachedCosts, costTexts } from "@/lib/budget/costs";
 import { extrasKeys, extrasStale } from "@/lib/budget/extras";
@@ -13,6 +13,7 @@ import { mainCurrency, summarizeBudget } from "@/lib/budget/summary";
 import { cachedLegs, legPairs, transitUnavailable } from "@/lib/routes/legs";
 
 import {
+  type Booking,
   type ChatMessageView,
   EMPTY_PROFILE,
   type ItinerarySnapshot,
@@ -219,6 +220,7 @@ export async function getTripWorkspace(tripId: string, userId: string) {
   const requests = costs.missing.length === 0 ? stopRequests(snapshot, costs.parsed, trip.childAges) : [];
   const stopsPending =
     ready && requests.length > 0 && trip.extraCosts?.stopEstimates?.key !== stopsKey(trip, requests);
+  const bookings = await loadBookings(trip.id);
   const budget = summarizeBudget({
     snapshot,
     parsed: costs.parsed,
@@ -234,6 +236,9 @@ export async function getTripWorkspace(tripId: string, userId: string) {
     extras: trip.extraCosts,
     extrasPending,
     stopsPending,
+    bookings,
+    // Server date, after the session and DB reads (fine under Cache Components).
+    today: new Date().toISOString().slice(0, 10),
   });
   return {
     trip: toTripMeta(trip),
@@ -250,4 +255,21 @@ export async function getTripWorkspace(tripId: string, userId: string) {
     /** Which profile fields the budget is missing, to point the traveler there. */
     profileGaps: { homeAirport: !profile.homeAirport, passport: !profile.passport, cardFee: profile.cardFeePercent === "" },
   };
+}
+
+/** The traveler's bookings for a trip, as the budget uses them. */
+export async function loadBookings(tripId: string): Promise<Booking[]> {
+  const rows = await db.select().from(tripBookings).where(eq(tripBookings.tripId, tripId));
+  return rows.map((row) => ({
+    itemKey: row.itemKey,
+    label: row.label,
+    basis: { amount: { min: row.amount, max: row.amount }, currency: row.currency, per: row.per, unit: row.unit },
+    paidStatus: row.paidStatus,
+    paidAmount: row.paidAmount,
+    dueDate: row.dueDate,
+    payAt: row.payAt,
+    method: row.method,
+    confirmation: row.confirmation ?? "",
+    notes: row.notes ?? "",
+  }));
 }
