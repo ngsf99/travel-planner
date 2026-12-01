@@ -21,6 +21,7 @@ import { fillMissingLegs, legPairs } from "@/lib/routes/legs";
 import { cachedCosts, costTexts, fillMissingCosts } from "@/lib/budget/costs";
 import { fillExtras, saveExtras } from "@/lib/budget/extras";
 import { fillStopEstimates, stopRequests } from "@/lib/budget/stops";
+import { fillBookAhead, saveBookAhead } from "@/lib/book-ahead/fill";
 import { mainCurrency } from "@/lib/budget/summary";
 import { mainArea, typicalTemperatures, WeatherError } from "@/lib/weather/open-meteo";
 
@@ -695,6 +696,52 @@ export async function deleteExpense(tripId: string, expenseId: string): Promise<
   if (!trip) return { error: "Trip not found." };
   if (!isUuid(expenseId)) return { error: "That entry isn't in this trip any more." };
   await db.delete(tripExpenses).where(and(eq(tripExpenses.id, expenseId), eq(tripExpenses.tripId, trip.id)));
+  refresh();
+  return {};
+}
+
+const bookAheadInFlight = new Map<string, Promise<void>>();
+
+/** Works out what to book ahead (one Claude call); the page calls this when the stops or dates changed. */
+export async function fillBookAheadAdvice(tripId: string): Promise<{ error?: string }> {
+  const user = await requireUser(`/trips/${tripId}`);
+  const trip = await getOwnedTrip(tripId, user.id);
+  if (!trip) return { error: "Trip not found." };
+  if (trip.status !== "ready") return {};
+
+  try {
+    let run = bookAheadInFlight.get(trip.id);
+    if (!run) {
+      run = (async () => {
+        const snapshot = await loadSnapshot(trip);
+        const placesById = await loadPlaces(snapshot);
+        await fillBookAhead({ trip, snapshot, placesById, today: new Date().toISOString().slice(0, 10) });
+      })().finally(() => bookAheadInFlight.delete(trip.id));
+      bookAheadInFlight.set(trip.id, run);
+    }
+    await run;
+    return {};
+  } catch (error) {
+    console.error("[book-ahead]", error);
+    return { error: `Couldn't work out what to book ahead: ${describeAiFailure(error)}` };
+  }
+}
+
+const DismissInput = z.object({ key: z.string().regex(/^(stop|cost):[\w-]{1,64}$/), dismissed: z.boolean() });
+
+/** "Walk-in is fine" (or undo it) for one book-ahead item. */
+export async function setBookAheadDismissed(tripId: string, input: unknown): Promise<{ error?: string }> {
+  const user = await requireUser(`/trips/${tripId}`);
+  const trip = await getOwnedTrip(tripId, user.id);
+  if (!trip) return { error: "Trip not found." };
+  const parsed = DismissInput.safeParse(input);
+  if (!parsed.success) return { error: "That item isn't on the list any more." };
+
+  const { key, dismissed } = parsed.data;
+  const current = new Set(trip.bookAhead?.dismissed ?? []);
+  if (dismissed) current.add(key);
+  else current.delete(key);
+  await saveBookAhead(trip.id, { dismissed: [...current] });
   refresh();
   return {};
 }
