@@ -128,6 +128,12 @@ Return every amount in the currency you are given.
 - days: one entry for every day.
   - getting_around is the local transport between that day's stops for the whole group: fares for public transport or taxis, or fuel and parking when the plan uses a car. Use the hop distances and what's usual there: short hops are walked and cost nothing.
   - meals is per person: the meals and drinks that day that aren't already stops in the plan (breakfast, lunch, dinner, coffee, snacks, water). A food stop covers that meal. On arrival and departure days count only the meals while they're there.
+- tourist_tax: the accommodation, city or tourist tax charged per night where they stay, per guest or per room as the local rule charges it, for the kind of place assumed. counted is false when there's none.
+- tips: what visitors usually tip over the trip (restaurants, guides, taxis, hotel staff) for the whole group. counted is false where tipping isn't customary; say so.
+- entry: visas, electronic travel authorisations (ESTA, eTA, ETIAS, K-ETA and the like) and entry or departure fees paid separately from tickets, for the traveler's passport, per person. counted is false when the passport is unknown or nothing has to be paid; say which.
+- insurance: a typical travel insurance policy for this trip's length and destination, per person.
+- data: a typical eSIM or local SIM data plan for the trip's length, per person.
+- child_shares: when there are children, the share of the adult per-person amount each child pays on average for that cost, given their ages (child airfares, smaller meals, exemptions; 0 when children don't pay). Use 1 when there are no children.
 - Don't count anything a stop's cost note already prices, such as a taxi, car hire, a hotel or a flight. When a stop already prices the whole of getting_there, stay or transfers, set counted to false and say so in the note.
 - Each note is one short plain sentence to the traveler ("you"), under 20 words: what you assumed (type of flight, class and area of hotel, how people get around). Don't repeat prices or go day by day.`;
 
@@ -137,6 +143,8 @@ export type ExtrasInput = {
   home: string;
   dailyBudget: string;
   transport: string;
+  passport: string;
+  childAges: number[];
   currency: string | null;
   snapshot: ItinerarySnapshot;
   /** Straight-line km between consecutive stops, by activity id of the stop travelled to. */
@@ -160,7 +168,8 @@ export function buildExtrasMessage(input: ExtrasInput): string {
 
   return `Destination: ${trip.destination}
 Dates: ${trip.startDate} to ${trip.endDate} (${snapshot.days.length} days, ${nights} nights)
-Travelers: ${trip.travelers}
+Travelers: ${trip.travelers}${groupMakeup(trip.travelers, input.childAges)}
+Passport: ${input.passport || "unknown"}
 Budget level: ${trip.budget || input.dailyBudget || "not given (assume mid-range)"}
 Lodging area: ${trip.brief.lodgingArea || "not given"}
 Traveler's home: ${input.home || "unknown"}
@@ -171,6 +180,46 @@ Currency for every amount: ${input.currency ?? "the destination's local currency
 <plan>
 ${plan}
 </plan>`;
+}
+
+/** " (2 adults, children aged 4 and 9)", or "" without children. */
+function groupMakeup(travelers: number, childAges: number[]): string {
+  if (childAges.length === 0) return "";
+  const adults = Math.max(0, travelers - childAges.length);
+  const ages = childAges.length === 1 ? `a child aged ${childAges[0]}` : `children aged ${childAges.join(", ")}`;
+  return ` (${adults} adult${adults === 1 ? "" : "s"}, ${ages})`;
+}
+
+export const STOPS_SYSTEM = `You estimate prices for an itinerary's stops, for the traveler's budget. Give typical prices for the season and the traveler's budget level, not live quotes, as a realistic low-high range.
+
+Return every amount in the currency you are given.
+
+- For a stop marked "needs price": the usual cost of doing it as planned, such as entry tickets, a meal there at the budget level, a tour or a rental. When it usually costs nothing (parks, streets, viewpoints, most shrines and churches), set free to true with zero amounts. per is "person" for tickets and meals, "group" for what the party shares (a private boat, a car).
+- For a stop marked "needs child prices": what each child pays for that per-person price, using the usual child, youth and family rules there (often free for small children, reduced up to about 12 or 15; a child's meal costs less). Use the price given, or your own estimate when the stop also needs a price. One entry per child, in the order of their ages.
+- Leave price null and children empty where they aren't asked for.
+- Return exactly one entry for every id.`;
+
+export type StopsInput = {
+  trip: TripForPrompt;
+  childAges: number[];
+  currency: string | null;
+  stops: { id: string; day: number; category: string; title: string; cost: string | null; needsPrice: boolean; needsChildPrices: boolean }[];
+};
+
+export function buildStopsMessage(input: StopsInput): string {
+  const lines = input.stops.map((stop) => {
+    const asks = [stop.needsPrice && "needs price", stop.needsChildPrices && "needs child prices"].filter(Boolean).join(", ");
+    return `${stop.id}: Day ${stop.day} [${stop.category}] ${stop.title}; price: ${stop.cost || "none"}; ${asks}`;
+  });
+  return `Destination: ${input.trip.destination}
+Dates: ${input.trip.startDate} to ${input.trip.endDate}
+Budget level: ${input.trip.budget || "not given (assume mid-range)"}
+Children's ages: ${input.childAges.length ? input.childAges.join(", ") : "no children"}
+Currency for every amount: ${input.currency ?? "the destination's local currency"}
+
+<stops>
+${lines.join("\n")}
+</stops>`;
 }
 
 export type ClothingInput = {

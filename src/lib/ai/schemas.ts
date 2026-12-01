@@ -162,8 +162,66 @@ export const ExtrasEstimateOutput = z.object({
   ),
   getting_around_note: z.string().describe("How you assumed they get around"),
   meals_note: z.string().describe("Which meals you counted and at what level"),
+  tourist_tax: z.object({
+    counted: z.boolean().describe("false when the destination charges none"),
+    note: z.string().describe("Which tax and how it's charged, or that there is none"),
+    per: z.enum(["person", "group"]).describe('"person" when charged per guest, "group" when per room'),
+    ...range("one night, per guest or per room as `per` says"),
+  }),
+  tips: z.object({
+    counted: z.boolean().describe("false where tipping isn't customary"),
+    note: z.string().describe("What's usually tipped, or that it isn't customary"),
+    ...range("the whole trip, whole group"),
+  }),
+  entry: z.object({
+    counted: z.boolean().describe("false when the passport is unknown or nothing has to be paid"),
+    note: z.string().describe("Which visa, travel authorisation or fee, or why it isn't counted"),
+    ...range("per person, paid separately from tickets"),
+  }),
+  insurance: z.object({
+    counted: z.boolean(),
+    note: z.string().describe("The kind of policy assumed"),
+    ...range("per person, whole trip"),
+  }),
+  data: z.object({
+    counted: z.boolean(),
+    note: z.string().describe("The kind of eSIM or SIM plan assumed"),
+    ...range("per person, whole trip"),
+  }),
+  child_shares: z
+    .object({
+      getting_there: z.number(),
+      meals: z.number(),
+      tourist_tax: z.number(),
+      entry: z.number(),
+      insurance: z.number(),
+      data: z.number(),
+    })
+    .describe("Share of the adult per-person amount a child pays on average, 0 to 1 (0 = free); 1 when there are no children"),
 });
 export type ExtrasEstimateOutput = z.infer<typeof ExtrasEstimateOutput>;
+
+/** Prices for stops the plan doesn't price, and what children pay for per-person prices. */
+export const StopEstimateOutput = z.object({
+  currency: z.string().describe("ISO 4217 code that every amount below is in"),
+  stops: z.array(
+    z.object({
+      id: z.string().describe('The id from the input, e.g. "s4"'),
+      price: z
+        .object({
+          free: z.boolean(),
+          per: z.enum(["person", "group"]),
+          ...range("the stop's usual cost"),
+        })
+        .nullable()
+        .describe('Only for stops marked "needs price"; null otherwise'),
+      children: z
+        .array(z.object(range("what this child pays")))
+        .describe('Only for stops marked "needs child prices": one entry per child, in age order; empty otherwise'),
+    }),
+  ),
+});
+export type StopEstimateOutput = z.infer<typeof StopEstimateOutput>;
 
 const nullableText = (what: string) => z.string().nullable().describe(`${what}; null to leave unchanged`);
 
