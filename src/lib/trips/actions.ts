@@ -8,7 +8,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { db } from "@/db";
-import { activities, chatMessages, travelerProfiles, tripBookings, trips, tripVersions } from "@/db/schema";
+import { activities, chatMessages, travelerProfiles, tripBookings, tripExpenses, trips, tripVersions } from "@/db/schema";
 import { suggestClothing } from "@/lib/ai/clothing";
 import { AiError, describeAiFailure } from "@/lib/ai/client";
 import { readTripRequest } from "@/lib/ai/intake";
@@ -25,10 +25,11 @@ import { mainCurrency } from "@/lib/budget/summary";
 import { mainArea, typicalTemperatures, WeatherError } from "@/lib/weather/open-meteo";
 
 import { saveSnapshot } from "./persist";
-import { getOwnedTrip, getProfile, loadPlaces, loadSnapshot, toPromptTrip, toTripMeta } from "./queries";
+import { getOwnedTrip, getProfile, isUuid, loadPlaces, loadSnapshot, toPromptTrip, toTripMeta } from "./queries";
 import {
   COST_UNITS,
   type CostBasis,
+  EXPENSE_CATEGORIES,
   EXTRA_KINDS,
   isCurrency,
   PACES,
@@ -536,6 +537,7 @@ export async function fillStopGuesses(tripId: string): Promise<{ error?: string 
 const TravelersInput = z.object({
   adults: z.number().int().min(1).max(20),
   childAges: z.array(z.number().int().min(0).max(17)).max(10),
+  names: z.array(z.string().trim().max(40)).max(20).default([]),
 });
 
 /** Sets who's going: the number of adults and each child's age. */
@@ -546,14 +548,21 @@ export async function setTravelers(tripId: string, input: unknown): Promise<{ er
   const parsed = TravelersInput.safeParse(input);
   if (!parsed.success) return { error: "Check the number of adults and the children's ages." };
 
-  const { adults, childAges } = parsed.data;
+  const { adults, childAges, names } = parsed.data;
   await db
     .update(trips)
-    .set({ travelers: adults + childAges.length, childAges })
+    .set({
+      travelers: adults + childAges.length,
+      childAges,
+      travelerNames: names.slice(0, adults).some(Boolean) ? names.slice(0, adults) : [],
+    })
     .where(eq(trips.id, trip.id));
   refresh();
   return {};
 }
+
+/** Adults are p0, p1...; children c0, c1... */
+const PERSON_ID = /^[pc]\d{1,2}$/;
 
 const BookingInput = z.object({
   itemKey: z.string().regex(/^(stop|cost):[\w-]{1,64}$/),
@@ -567,6 +576,7 @@ const BookingInput = z.object({
   dueDate: z.string().refine(isIsoDate, "Pick a valid date.").nullable(),
   payAt: z.enum(PAY_AT).nullable(),
   method: z.enum(PAY_METHODS).nullable(),
+  paidBy: z.string().regex(PERSON_ID).nullable(),
   confirmation: z.string().trim().max(80),
   notes: z.string().trim().max(500),
 });
@@ -600,6 +610,7 @@ export async function saveBooking(tripId: string, input: unknown): Promise<{ err
     dueDate: booking.dueDate,
     payAt: booking.payAt,
     method: booking.method,
+    paidBy: booking.paidBy,
     confirmation: booking.confirmation || null,
     notes: booking.notes || null,
   };
@@ -617,6 +628,57 @@ export async function removeBooking(tripId: string, itemKey: string): Promise<{ 
   const trip = await getOwnedTrip(tripId, user.id);
   if (!trip) return { error: "Trip not found." };
   await db.delete(tripBookings).where(and(eq(tripBookings.tripId, trip.id), eq(tripBookings.itemKey, itemKey)));
+  refresh();
+  return {};
+}
+
+const ExpenseInput = z.object({
+  id: z.string().uuid().nullable(),
+  kind: z.enum(["expense", "settlement"]),
+  dayNumber: z.number().int().min(1).max(60).nullable(),
+  label: z.string().trim().min(1).max(120),
+  category: z.enum(EXPENSE_CATEGORIES),
+  amount: z.number().positive().max(1_000_000_000),
+  currency: z.string().refine(isCurrency, "Pick a currency from the list."),
+  activityId: z.string().uuid().nullable(),
+  paidBy: z.string().regex(PERSON_ID),
+  shares: z
+    .record(z.string().regex(PERSON_ID), z.number().min(0).max(1_000_000_000))
+    .refine((shares) => Object.values(shares).some((w) => w > 0), "Pick at least one person to split with."),
+  method: z.enum(PAY_METHODS).nullable(),
+  note: z.string().trim().max(500),
+});
+
+/** Logs (or edits) money spent on the trip, or a settlement between travelers. */
+export async function saveExpense(tripId: string, input: unknown): Promise<{ error?: string }> {
+  const user = await requireUser(`/trips/${tripId}`);
+  const trip = await getOwnedTrip(tripId, user.id);
+  if (!trip) return { error: "Trip not found." };
+  const parsed = ExpenseInput.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the amount and try again." };
+
+  const { id, ...expense } = parsed.data;
+  const values = { ...expense, note: expense.note || null };
+  if (id) {
+    const [updated] = await db
+      .update(tripExpenses)
+      .set(values)
+      .where(and(eq(tripExpenses.id, id), eq(tripExpenses.tripId, trip.id)))
+      .returning({ id: tripExpenses.id });
+    if (!updated) return { error: "That entry isn't in this trip any more." };
+  } else {
+    await db.insert(tripExpenses).values({ tripId: trip.id, ...values });
+  }
+  refresh();
+  return {};
+}
+
+export async function deleteExpense(tripId: string, expenseId: string): Promise<{ error?: string }> {
+  const user = await requireUser(`/trips/${tripId}`);
+  const trip = await getOwnedTrip(tripId, user.id);
+  if (!trip) return { error: "Trip not found." };
+  if (!isUuid(expenseId)) return { error: "That entry isn't in this trip any more." };
+  await db.delete(tripExpenses).where(and(eq(tripExpenses.id, expenseId), eq(tripExpenses.tripId, trip.id)));
   refresh();
   return {};
 }

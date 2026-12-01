@@ -3,18 +3,29 @@ import "server-only";
 import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
 
 import { db } from "@/db";
-import { activities, chatMessages, places, travelerProfiles, tripBookings, tripDays, trips } from "@/db/schema";
+import {
+  activities,
+  chatMessages,
+  places,
+  travelerProfiles,
+  tripBookings,
+  tripDays,
+  tripExpenses,
+  trips,
+} from "@/db/schema";
 import type { TripForPrompt } from "@/lib/ai/prompts";
 import { cachedCosts, costTexts } from "@/lib/budget/costs";
 import { extrasKeys, extrasStale } from "@/lib/budget/extras";
 import { stopRequests, stopsKey } from "@/lib/budget/stops";
 import { ratesFrom } from "@/lib/budget/rates";
+import { summarizeSpending, tripPeople } from "@/lib/budget/spending";
 import { mainCurrency, summarizeBudget } from "@/lib/budget/summary";
 import { cachedLegs, legPairs, transitUnavailable } from "@/lib/routes/legs";
 
 import {
   type Booking,
   type ChatMessageView,
+  type Expense,
   EMPTY_PROFILE,
   type ItinerarySnapshot,
   type PlaceInfo,
@@ -220,7 +231,9 @@ export async function getTripWorkspace(tripId: string, userId: string) {
   const requests = costs.missing.length === 0 ? stopRequests(snapshot, costs.parsed, trip.childAges) : [];
   const stopsPending =
     ready && requests.length > 0 && trip.extraCosts?.stopEstimates?.key !== stopsKey(trip, requests);
-  const bookings = await loadBookings(trip.id);
+  const people = tripPeople(trip.travelers, trip.childAges, trip.travelerNames);
+  const [bookings, expenses] = await Promise.all([loadBookings(trip.id), loadExpenses(trip.id)]);
+  const rates = currency ? await ratesFrom(currency) : null;
   const budget = summarizeBudget({
     snapshot,
     parsed: costs.parsed,
@@ -228,7 +241,7 @@ export async function getTripWorkspace(tripId: string, userId: string) {
     travelers: trip.travelers,
     childAges: trip.childAges,
     currency,
-    rates: currency ? await ratesFrom(currency) : null,
+    rates,
     homeCurrency: profile.homeCurrency,
     cardFeePercent: Number(profile.cardFeePercent) || 0,
     target:
@@ -251,6 +264,14 @@ export async function getTripWorkspace(tripId: string, userId: string) {
     /** True for trips in Japan, where Google's API has no train or bus routes. */
     noTransitData: pairs.some(transitUnavailable),
     budget,
+    spending: summarizeSpending({
+      budget,
+      expenses,
+      people,
+      rates,
+      stopCategories: Object.fromEntries(snapshot.days.flatMap((d) => d.activities.map((a) => [a.id, a.category]))),
+    }),
+    people,
     homeCurrency: profile.homeCurrency,
     /** Which profile fields the budget is missing, to point the traveler there. */
     profileGaps: { homeAirport: !profile.homeAirport, passport: !profile.passport, cardFee: profile.cardFeePercent === "" },
@@ -269,7 +290,31 @@ export async function loadBookings(tripId: string): Promise<Booking[]> {
     dueDate: row.dueDate,
     payAt: row.payAt,
     method: row.method,
+    paidBy: row.paidBy,
     confirmation: row.confirmation ?? "",
     notes: row.notes ?? "",
+  }));
+}
+
+/** Money logged as spent on a trip, newest first. */
+export async function loadExpenses(tripId: string): Promise<Expense[]> {
+  const rows = await db
+    .select()
+    .from(tripExpenses)
+    .where(eq(tripExpenses.tripId, tripId))
+    .orderBy(desc(tripExpenses.dayNumber), desc(tripExpenses.createdAt));
+  return rows.map((row) => ({
+    id: row.id,
+    kind: row.kind,
+    dayNumber: row.dayNumber,
+    label: row.label,
+    category: row.category,
+    amount: row.amount,
+    currency: row.currency,
+    activityId: row.activityId,
+    paidBy: row.paidBy,
+    shares: row.shares,
+    method: row.method,
+    note: row.note ?? "",
   }));
 }
