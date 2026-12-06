@@ -22,6 +22,7 @@ import { stopRequests, stopsKey } from "@/lib/budget/stops";
 import { ratesFrom } from "@/lib/budget/rates";
 import { summarizeSpending, tripPeople } from "@/lib/budget/spending";
 import { mainCurrency, summarizeBudget } from "@/lib/budget/summary";
+import { hoursMissing } from "@/lib/hours/check";
 import { cachedLegs, legPairs, transitUnavailable } from "@/lib/routes/legs";
 
 import {
@@ -139,6 +140,7 @@ export async function loadPlaces(snapshot: ItinerarySnapshot): Promise<Record<st
         googleMapsUri: p.googleMapsUri,
         rating: p.rating,
         openingHours: p.openingHours,
+        openingPeriods: p.openingPeriods,
       },
     ]),
   );
@@ -282,6 +284,8 @@ export async function getTripWorkspace(tripId: string, userId: string) {
     messages,
     travel: travel.legs,
     travelMissing: travel.missing,
+    /** Places whose opening hours still need fetching (cached before hours were kept). */
+    hoursMissing: hoursMissing(snapshot, placesById).length,
     /** True for trips in Japan, where Google's API has no train or bus routes. */
     noTransitData: pairs.some(transitUnavailable),
     budget,

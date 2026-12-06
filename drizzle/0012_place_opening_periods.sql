@@ -1,0 +1,1 @@
+ALTER TABLE "places" ADD COLUMN "opening_periods" jsonb;

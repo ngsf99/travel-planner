@@ -85,6 +85,13 @@
       "when": 1796139260089,
       "tag": "0011_trip_book_ahead",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796567618670,
+      "tag": "0012_place_opening_periods",
+      "breakpoints": true
     }
   ]
 }

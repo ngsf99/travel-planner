@@ -29,6 +29,7 @@ import {
 import { Fragment, useEffect, useRef, useState, useTransition } from "react";
 
 import { normalizeTime } from "@/lib/dates";
+import type { HoursIssue } from "@/lib/hours/check";
 import { formatMoneyExact, formatMoneyRange } from "@/lib/money";
 import { setStopCost } from "@/lib/trips/actions";
 import type {
@@ -61,6 +62,15 @@ type Props = {
   travelStatus: string | null;
   /** Japan: Google's API has no train or bus routes there (transit is Claude's estimate). */
   noTransitData: boolean;
+  /** Stops planned while their place is closed, and the chat fix for each. */
+  hours: {
+    issues: Record<string, HoursIssue>;
+    /** "loading" while hours are fetched, an error message, or null. */
+    status: string | null;
+    /** Stops whose fix was already sent to the chat. */
+    sent: string[];
+    onFix: (activity: SnapshotActivity) => void;
+  };
   /** Claude's prices for stops the plan doesn't price, by activity id. */
   stopGuesses: BudgetSummary["stopGuesses"];
   /** The traveler's bookings for stops, by activity id. */
@@ -87,6 +97,7 @@ export function DayTimeline({
   travel,
   travelStatus,
   noTransitData,
+  hours,
   stopGuesses,
   bookings,
   cashStops,
@@ -99,6 +110,7 @@ export function DayTimeline({
 }: Props) {
   const count = day.activities.length;
   const byId = new Map(day.activities.map((a) => [a.id, a]));
+  const clashes = day.activities.filter((a) => hours.issues[a.id]).length;
   return (
     <div className="card overflow-hidden">
       <div className="flex items-start justify-between gap-3 border-b px-4 py-3.5 sm:px-5">
@@ -112,11 +124,18 @@ export function DayTimeline({
           ) : (
             travelStatus && <p className="mt-1.5 text-xs text-warning">{travelStatus}</p>
           )}
+          {hours.status && hours.status !== "loading" && <p className="mt-1.5 text-xs text-warning">{hours.status}</p>}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
           <span className="badge tabular-nums">
             {count} stop{count === 1 ? "" : "s"}
           </span>
+          {clashes > 0 && (
+            <span className="badge badge-warning h-5 text-[0.6875rem]" title="Stops planned while the place is closed">
+              <Clock className="size-3" aria-hidden />
+              {clashes} opening clash{clashes === 1 ? "" : "es"}
+            </span>
+          )}
           {dayCost?.limit && (
             <span
               className={`badge h-5 text-[0.6875rem] ${dayCost.limit === "over" ? "badge-danger" : "badge-warning"}`}
@@ -168,6 +187,9 @@ export function DayTimeline({
                   bookingItem={bookings[activity.id]}
                   cash={cashStops.includes(activity.id)}
                   bookAhead={bookAhead[activity.id]}
+                  hoursIssue={hours.issues[activity.id]}
+                  hoursFixSent={hours.sent.includes(activity.id)}
+                  onFixHours={() => hours.onFix(activity)}
                   bookingContext={booking}
                   onLogSpending={() => onLogSpending(activity)}
                   activity={activity}
@@ -417,6 +439,9 @@ function ActivityRow({
   bookingItem,
   cash,
   bookAhead,
+  hoursIssue,
+  hoursFixSent,
+  onFixHours,
   bookingContext,
   onLogSpending,
   activity,
@@ -430,6 +455,9 @@ function ActivityRow({
   bookingItem?: PaymentItem;
   cash: boolean;
   bookAhead?: BookAheadRow;
+  hoursIssue?: HoursIssue;
+  hoursFixSent: boolean;
+  onFixHours: () => void;
   bookingContext: { currency: string; travelers: number; nights: number; days: number; people: Person[] };
   onLogSpending: () => void;
   activity: SnapshotActivity;
@@ -481,7 +509,49 @@ function ActivityRow({
               <CalendarCheck className="size-3" aria-hidden /> Book ahead
             </span>
           )}
+          {hoursIssue && (
+            <span
+              className={`badge h-5 text-[0.6875rem] ${hoursIssue.severity === "danger" ? "badge-danger" : "badge-warning"}`}
+            >
+              <Clock className="size-3" aria-hidden /> {hoursIssue.short}
+            </span>
+          )}
         </div>
+
+        {hoursIssue && (
+          <div
+            className={`mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md px-2.5 py-2 text-sm ${
+              hoursIssue.severity === "danger" ? "bg-danger-soft" : "bg-warning-soft"
+            }`}
+          >
+            <p className="flex min-w-0 flex-1 gap-1.5">
+              <AlertTriangle
+                className={`mt-0.5 size-3.5 shrink-0 ${hoursIssue.severity === "danger" ? "text-danger" : "text-warning"}`}
+                aria-hidden
+              />
+              <span>
+                <span className="font-semibold text-fg">{hoursIssue.message}</span>
+                <span className="text-fg-muted"> · regular hours from Google, holidays may differ</span>
+              </span>
+            </p>
+            {hoursFixSent ? (
+              <span className="flex items-center gap-1 text-xs text-fg-muted" aria-live="polite">
+                <CircleCheck className="size-3.5" aria-hidden /> Sent to the assistant
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onFixHours();
+                }}
+                className="btn btn-soft btn-sm"
+              >
+                Fix in chat
+              </button>
+            )}
+          </div>
+        )}
 
         {activity.description && <p className="mt-1.5 text-fg-muted">{activity.description}</p>}
         {activity.tips && (

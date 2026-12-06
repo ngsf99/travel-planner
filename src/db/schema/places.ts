@@ -1,5 +1,7 @@
 import { doublePrecision, jsonb, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 
+import type { OpeningPeriod } from "@/lib/trips/types";
+
 /**
  * Cache of Google Places results, keyed by Google place ID.
  * Google's terms let you keep the place ID indefinitely; other fields should be
@@ -15,5 +17,7 @@ export const places = pgTable("places", {
   googleMapsUri: text("google_maps_uri"),
   rating: doublePrecision("rating"),
   openingHours: jsonb("opening_hours").$type<string[]>().notNull().default([]),
+  /** Regular hours as numbers for checking the plan. Null for rows cached before this was kept. */
+  openingPeriods: jsonb("opening_periods").$type<OpeningPeriod[]>(),
   fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
 });

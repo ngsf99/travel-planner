@@ -4,9 +4,11 @@ import { Plus } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 
 import { formatDay } from "@/lib/dates";
+import { hoursFixMessage, hoursIssues } from "@/lib/hours/check";
 import {
   fillBookAheadAdvice,
   fillCostEstimates,
+  fillOpeningHours,
   fillStopGuesses,
   fillTravelTimes,
   fillTripExtras,
@@ -46,6 +48,7 @@ type Props = {
   messages: ChatMessageView[];
   travel: Record<string, TravelLeg>;
   travelMissing: number;
+  hoursMissing: number;
   noTransitData: boolean;
   budget: BudgetSummary;
   homeCurrency: string;
@@ -69,6 +72,7 @@ const EXPENSE_CATEGORY_OF: Record<ActivityCategory, ExpenseCategory> = {
 };
 
 const TRAVEL_OFFLINE = "Couldn't get travel times. Check your connection and reload.";
+const HOURS_OFFLINE = "Couldn't get opening hours. Check your connection and reload.";
 const COSTS_OFFLINE = "Couldn't read the costs in your plan. Check your connection and reload.";
 const BOOK_AHEAD_OFFLINE = "Couldn't check what needs booking. Check your connection and reload.";
 const STOPS_OFFLINE = "Couldn't estimate the missing prices. Check your connection and reload.";
@@ -82,6 +86,7 @@ export function TripWorkspace({
   messages,
   travel,
   travelMissing,
+  hoursMissing,
   noTransitData,
   budget,
   homeCurrency,
@@ -91,12 +96,15 @@ export function TripWorkspace({
   bookAhead,
 }: Props) {
   const [sheet, setSheet] = useState<{ expense: Expense | null; draft: ExpenseDraft } | null>(null);
-  const chatSend = useRef<((text: string) => void) | null>(null);
+  const chatSend = useRef<((text: string) => boolean) | null>(null);
   // The estimate when "Make it cheaper" was asked, to show what it saved once the change lands.
   const [cheaper, setCheaper] = useState<{ total: Money; updatedAt: string; messages: number } | null>(null);
   const [selectedDay, setSelectedDay] = useState(1);
   const [focusId, setFocusId] = useState<string | null>(null);
   const travelStatus = useBackgroundFill(trip, travelMissing, fillTravelTimes, TRAVEL_OFFLINE);
+  const hoursStatus = useBackgroundFill(trip, hoursMissing, fillOpeningHours, HOURS_OFFLINE);
+  // Stops whose fix was sent to the chat, until the plan changes.
+  const [hoursFixSent, setHoursFixSent] = useState<{ updatedAt: string; ids: string[] }>({ updatedAt: "", ids: [] });
   const budgetStatus = useBackgroundFill(trip, budget.pending, fillCostEstimates, COSTS_OFFLINE);
   const extrasStatus = useBackgroundFill(trip, budget.extrasPending ? 1 : 0, fillTripExtras, EXTRAS_OFFLINE);
   const stopsStatus = useBackgroundFill(trip, budget.stopsPending ? 1 : 0, fillStopGuesses, STOPS_OFFLINE);
@@ -114,6 +122,11 @@ export function TripWorkspace({
     ![budgetStatus, extrasStatus, stopsStatus].includes("loading");
   const mid = (m: Money) => (m.min + m.max) / 2;
   const savings = settled ? mid(cheaper.total) - mid(budget.total) : null;
+  const issues = useMemo(() => hoursIssues(snapshot, places), [snapshot, places]);
+  const issueDays = useMemo(
+    () => new Set(snapshot.days.filter((d) => d.activities.some((a) => issues[a.id])).map((d) => d.dayNumber)),
+    [snapshot, issues],
+  );
   const stopNames = useMemo(
     () => Object.fromEntries(snapshot.days.flatMap((d) => d.activities.map((a) => [a.id, a.title]))),
     [snapshot],
@@ -212,7 +225,14 @@ export function TripWorkspace({
               }}
               className="segmented-item"
             >
-              <span className="text-xs font-medium opacity-65">Day {d.dayNumber}</span>
+              <span className="flex items-center gap-1 text-xs font-medium opacity-65">
+                Day {d.dayNumber}
+                {issueDays.has(d.dayNumber) && (
+                  <span className="size-1.5 rounded-full bg-warning" title="A stop is planned while it's closed">
+                    <span className="sr-only">(opening hours clash)</span>
+                  </span>
+                )}
+              </span>
               <span>{formatDay(d.date)}</span>
             </button>
           ))}
@@ -225,6 +245,21 @@ export function TripWorkspace({
           numbers={numbers}
           travel={travel}
           travelStatus={travelStatus}
+          hours={{
+            issues,
+            status: hoursStatus,
+            sent: hoursFixSent.updatedAt === trip.updatedAt ? hoursFixSent.ids : [],
+            onFix: (activity) => {
+              const issue = issues[activity.id];
+              const place = activity.placeId ? places[activity.placeId] : undefined;
+              if (!issue || !chatSend.current?.(hoursFixMessage(day, activity, place, issue))) return;
+              setHoursFixSent((prev) => ({
+                updatedAt: trip.updatedAt,
+                ids: [...(prev.updatedAt === trip.updatedAt ? prev.ids : []), activity.id],
+              }));
+              document.getElementById("trip-chat")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            },
+          }}
           noTransitData={noTransitData}
           stopGuesses={budget.stopGuesses}
           bookings={stopBookings}

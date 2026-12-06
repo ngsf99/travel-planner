@@ -15,7 +15,8 @@ import { readTripRequest } from "@/lib/ai/intake";
 import type { TripRequestOutput } from "@/lib/ai/schemas";
 import { requireUser } from "@/lib/auth/session";
 import { isIsoDate, tripLength } from "@/lib/dates";
-import { type LatLng, placesConfigured, searchPlace } from "@/lib/places/google";
+import { hoursMissing } from "@/lib/hours/check";
+import { type LatLng, placeHours, placesConfigured, saveHours, searchPlace } from "@/lib/places/google";
 import { RoutesError } from "@/lib/routes/google";
 import { fillMissingLegs, legPairs } from "@/lib/routes/legs";
 import { cachedCosts, costTexts, fillMissingCosts } from "@/lib/budget/costs";
@@ -317,6 +318,31 @@ export async function fillTravelTimes(tripId: string): Promise<{ error?: string 
             : "Couldn't get some travel times. Try reloading the page.",
     };
   }
+}
+
+/**
+ * Fetches opening hours for the plan's places that were cached before hours were kept, so the
+ * timeline can check them. Google only, no AI. The page calls this when hours are missing.
+ */
+export async function fillOpeningHours(tripId: string): Promise<{ error?: string }> {
+  const user = await requireUser(`/trips/${tripId}`);
+  const trip = await getOwnedTrip(tripId, user.id);
+  if (!trip) return { error: "Trip not found." };
+  if (trip.status !== "ready" || !placesConfigured()) return {};
+
+  const snapshot = await loadSnapshot(trip);
+  const ids = hoursMissing(snapshot, await loadPlaces(snapshot));
+  let failed = 0;
+  for (let i = 0; i < ids.length; i += 4) {
+    await Promise.all(
+      ids.slice(i, i + 4).map(async (id) => {
+        const hours = await placeHours(id);
+        if (hours) await saveHours(id, hours);
+        else failed++;
+      }),
+    );
+  }
+  return failed ? { error: "Couldn't get opening hours for some stops. Try reloading the page." } : {};
 }
 
 const costFillsInFlight = new Map<string, Promise<void>>();

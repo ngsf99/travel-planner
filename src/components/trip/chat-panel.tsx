@@ -21,7 +21,8 @@ type Props = {
   messages: ChatMessageView[];
   className?: string;
   /** Lets other parts of the page send a message (e.g. "Make it cheaper"). */
-  sendRef?: React.RefObject<((text: string) => void) | null>;
+  /** Sends a message from elsewhere on the page. Returns false while the assistant is busy. */
+  sendRef?: React.RefObject<((text: string) => boolean) | null>;
 };
 
 export function ChatPanel({ tripId, messages, className = "", sendRef }: Props) {
@@ -79,7 +80,11 @@ export function ChatPanel({ tripId, messages, className = "", sendRef }: Props) 
 
   useEffect(() => {
     if (!sendRef) return;
-    sendRef.current = (text: string) => void send(text);
+    sendRef.current = (text: string) => {
+      if (busy) return false;
+      void send(text);
+      return true;
+    };
     return () => {
       sendRef.current = null;
     };
