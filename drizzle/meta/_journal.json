@@ -92,6 +92,20 @@
       "when": 1796567618670,
       "tag": "0012_place_opening_periods",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796570006236,
+      "tag": "0013_share_calendar",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796570954694,
+      "tag": "0014_google_calendar",
+      "breakpoints": true
     }
   ]
 }

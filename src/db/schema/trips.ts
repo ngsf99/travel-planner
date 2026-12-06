@@ -67,6 +67,11 @@ export const trips = pgTable(
     bookAhead: jsonb("book_ahead").$type<TripBookAhead>(),
     // Typical temperatures and clothing advice, worked out the first time the planned trip is opened.
     weather: jsonb("weather").$type<TripWeather>(),
+    // Secret for the read-only share link (/share/<token>). Null when the trip isn't shared.
+    shareToken: text("share_token").unique("trips_share_token_unique"),
+    // The trip's own calendar in the owner's Google Calendar, and when it was last brought up to date.
+    googleCalendarId: text("google_calendar_id"),
+    googleSyncedAt: timestamp("google_synced_at", { withTimezone: true }),
     ...timestamps,
   },
   (t) => [index("trips_user_idx").on(t.userId, t.startDate)],

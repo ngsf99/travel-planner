@@ -19,5 +19,7 @@ export const places = pgTable("places", {
   openingHours: jsonb("opening_hours").$type<string[]>().notNull().default([]),
   /** Regular hours as numbers for checking the plan. Null for rows cached before this was kept. */
   openingPeriods: jsonb("opening_periods").$type<OpeningPeriod[]>(),
+  /** IANA time zone, e.g. "Asia/Tokyo", for calendar exports. Null for rows cached before it was kept. */
+  timeZone: text("time_zone"),
   fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
 });
