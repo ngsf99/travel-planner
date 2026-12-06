@@ -109,7 +109,14 @@ export type PlaceInfo = {
   googleMapsUri: string | null;
   rating: number | null;
   openingHours: string[];
+  /** Google's regular weekly hours as numbers. Null until fetched; empty when Google lists none. */
+  openingPeriods: OpeningPeriod[] | null;
 };
+
+/** A time in the place's own week: day 0 is Sunday, as Google gives it. */
+export type WeekTime = { day: number; hour: number; minute: number };
+/** One opening of a place's regular week. No close means open around the clock. */
+export type OpeningPeriod = { open: WeekTime; close: WeekTime | null };
 
 /** Typical temperatures for a trip's dates (multi-year averages, not a forecast) and what to wear. */
 export type TripWeather = {

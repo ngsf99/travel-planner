@@ -1,11 +1,11 @@
 import "server-only";
 
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import { places } from "@/db/schema";
 import type { LatLng } from "@/lib/geo";
-import type { PlaceInfo } from "@/lib/trips/types";
+import type { OpeningPeriod, PlaceInfo, WeekTime } from "@/lib/trips/types";
 
 /** Google allows caching place IDs indefinitely; refresh other details after this. */
 export const PLACE_TTL_DAYS = 30;
@@ -33,8 +33,22 @@ type ApiPlace = {
   photos?: { name: string }[];
   googleMapsUri?: string;
   rating?: number;
-  regularOpeningHours?: { weekdayDescriptions?: string[] };
+  regularOpeningHours?: ApiHours;
 };
+
+type ApiTime = { day?: number; hour?: number; minute?: number };
+type ApiHours = { weekdayDescriptions?: string[]; periods?: { open?: ApiTime; close?: ApiTime }[] };
+
+function weekTime(t: ApiTime): WeekTime {
+  return { day: t.day ?? 0, hour: t.hour ?? 0, minute: t.minute ?? 0 };
+}
+
+/** Google's periods as numbers. Empty when the place lists no hours (parks, viewpoints). */
+function toPeriods(hours: ApiHours | undefined): OpeningPeriod[] {
+  return (hours?.periods ?? [])
+    .filter((p) => p.open)
+    .map((p) => ({ open: weekTime(p.open as ApiTime), close: p.close ? weekTime(p.close) : null }));
+}
 
 function serverKey(): string | null {
   return process.env.GOOGLE_MAPS_SERVER_KEY || null;
@@ -85,6 +99,7 @@ export async function searchPlace(query: string, bias?: LatLng | null): Promise<
       googleMapsUri: place.googleMapsUri ?? null,
       rating: place.rating ?? null,
       openingHours: place.regularOpeningHours?.weekdayDescriptions ?? [],
+      openingPeriods: toPeriods(place.regularOpeningHours),
     };
   } catch (error) {
     console.warn(`[places] search error for "${query}":`, error);
@@ -109,9 +124,42 @@ export async function upsertPlaces(list: PlaceInfo[]): Promise<void> {
         googleMapsUri: sql`excluded.google_maps_uri`,
         rating: sql`excluded.rating`,
         openingHours: sql`excluded.opening_hours`,
+        openingPeriods: sql`excluded.opening_periods`,
         fetchedAt: sql`excluded.fetched_at`,
       },
     });
+}
+
+/**
+ * Regular opening hours for a known place (Place Details (New), hours only), or null on failure.
+ * Only for places cached before the periods were kept: new searches already include them.
+ */
+export async function placeHours(id: string): Promise<{ lines: string[]; periods: OpeningPeriod[] } | null> {
+  const key = serverKey();
+  if (!key || !/^[A-Za-z0-9_-]+$/.test(id)) return null;
+  try {
+    const response = await fetch(`https://places.googleapis.com/v1/places/${id}`, {
+      headers: { "X-Goog-Api-Key": key, "X-Goog-FieldMask": "regularOpeningHours" },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) {
+      console.warn(`[places] hours failed (${response.status}) for ${id}: ${await response.text()}`);
+      return null;
+    }
+    const data = (await response.json()) as { regularOpeningHours?: ApiHours };
+    return { lines: data.regularOpeningHours?.weekdayDescriptions ?? [], periods: toPeriods(data.regularOpeningHours) };
+  } catch (error) {
+    console.warn(`[places] hours error for ${id}:`, error);
+    return null;
+  }
+}
+
+/** Saves fetched hours on cached places. */
+export async function saveHours(id: string, hours: { lines: string[]; periods: OpeningPeriod[] }): Promise<void> {
+  await db
+    .update(places)
+    .set({ openingHours: hours.lines, openingPeriods: hours.periods, fetchedAt: new Date() })
+    .where(eq(places.id, id));
 }
 
 const PHOTO_NAME = /^places\/[A-Za-z0-9_-]+\/photos\/[A-Za-z0-9_-]+$/;
