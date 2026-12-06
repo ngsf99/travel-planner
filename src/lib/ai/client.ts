@@ -1,14 +1,7 @@
 import "server-only";
 
 import Anthropic from "@anthropic-ai/sdk";
-
-export const MODEL = "claude-opus-5-5";
-
-/**
- * Server-side refusal fallback: if the model declines a request, the API retries it on a
- * fallback model inside the same call ("default" picks the fallback by refusal category).
- */
-export const FALLBACK_BETA = "server-side-fallback-2026-07-01";
+import { ApiError as GeminiError } from "@google/genai";
 
 let client: Anthropic | null = null;
 
@@ -23,6 +16,11 @@ export class AiError extends Error {}
 
 export function describeAiFailure(error: unknown): string {
   if (error instanceof AiError) return error.message;
+  if (error instanceof GeminiError) {
+    if (error.status === 429) return "The free AI quota is used up for now. Try again in a minute, or tomorrow if it's the daily limit.";
+    if (error.status === 403 || /api key/i.test(error.message)) return "The Gemini API key is missing or invalid. Check GEMINI_API_KEY in .env.local.";
+    return `Gemini returned an error (${error.status}). Try again in a moment.`;
+  }
   if (error instanceof Anthropic.AuthenticationError) {
     return "The Anthropic API key is missing or invalid. Check ANTHROPIC_API_KEY in .env.local.";
   }
