@@ -1,6 +1,6 @@
 "use server";
 
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
 import { and, desc, eq, gt } from "drizzle-orm";
 import { refresh } from "next/cache";
@@ -25,9 +25,21 @@ import { fillStopEstimates, stopRequests } from "@/lib/budget/stops";
 import { fillBookAhead, saveBookAhead } from "@/lib/book-ahead/fill";
 import { mainCurrency } from "@/lib/budget/summary";
 import { mainArea, typicalTemperatures, WeatherError } from "@/lib/weather/open-meteo";
+import { deleteTripCalendar, GoogleCalendarError, syncTripCalendar } from "@/lib/calendar/google";
+import { bookingReminderEvents, stopEvents, todayIn } from "@/lib/calendar/ics";
+import { tripTimeZone } from "@/lib/calendar/trip";
 
 import { saveSnapshot } from "./persist";
-import { getOwnedTrip, getProfile, isUuid, loadPlaces, loadSnapshot, toPromptTrip, toTripMeta } from "./queries";
+import {
+  getOwnedTrip,
+  getProfile,
+  getTripWorkspace,
+  isUuid,
+  loadPlaces,
+  loadSnapshot,
+  toPromptTrip,
+  toTripMeta,
+} from "./queries";
 import {
   COST_UNITS,
   type CostBasis,
@@ -768,6 +780,92 @@ export async function setBookAheadDismissed(tripId: string, input: unknown): Pro
   if (dismissed) current.add(key);
   else current.delete(key);
   await saveBookAhead(trip.id, { dismissed: [...current] });
+  refresh();
+  return {};
+}
+
+/**
+ * Turns the read-only share link on (keeping the current link), gives it a new secret so old
+ * links stop working (`renew`), or turns it off. Returns the token, or null when off.
+ */
+export async function setTripSharing(
+  tripId: string,
+  mode: "on" | "renew" | "off",
+): Promise<{ token: string | null } | { error: string }> {
+  const user = await requireUser(`/trips/${tripId}`);
+  const trip = await getOwnedTrip(tripId, user.id);
+  if (!trip) return { error: "Trip not found." };
+  if (mode !== "off" && trip.status !== "ready") return { error: "Share the trip once the plan is ready." };
+  if (mode === "on" && trip.shareToken) return { token: trip.shareToken };
+
+  const token = mode === "off" ? null : randomBytes(24).toString("base64url");
+  // Keep updatedAt: sharing isn't a change to the plan (the page keys background fills on it).
+  await db.update(trips).set({ shareToken: token, updatedAt: trip.updatedAt }).where(and(eq(trips.id, trip.id), eq(trips.userId, user.id)));
+  refresh();
+  return { token };
+}
+
+export type GoogleCalendarResult =
+  | { ok: true; added: number; updated: number; removed: number }
+  | { error: string; reason: "connect" | "api" | "other" };
+
+/**
+ * Adds the trip to the owner's Google Calendar, or brings it up to date: its own calendar with
+ * every stop and, unless turned off, the booking reminders. No AI. Needs the calendar scope,
+ * granted from the Share dialog (`reason: "connect"` when it's missing or has expired).
+ */
+export async function syncGoogleCalendar(tripId: string, input: { reminders: boolean }): Promise<GoogleCalendarResult> {
+  const user = await requireUser(`/trips/${tripId}`);
+  const data = await getTripWorkspace(tripId, user.id);
+  if (!data) return { error: "Trip not found.", reason: "other" };
+  if (data.trip.status !== "ready") return { error: "Add the trip once the plan is ready.", reason: "other" };
+
+  try {
+    const zone = await tripTimeZone(data.snapshot, data.places);
+    const today = todayIn(zone);
+    const events = [
+      ...stopEvents({ snapshot: data.snapshot, places: data.places, travel: data.travel, zone }),
+      ...(input.reminders ? bookingReminderEvents({ tripId, rows: data.bookAhead.rows, today, zone }) : []),
+    ];
+    const result = await syncTripCalendar({
+      userId: user.id,
+      calendarId: data.trip.googleCalendar?.id ?? null,
+      title: data.trip.title,
+      destination: data.trip.destination,
+      zone,
+      events,
+    });
+    await db
+      .update(trips)
+      .set({ googleCalendarId: result.calendarId, googleSyncedAt: new Date(), updatedAt: new Date(data.trip.updatedAt) })
+      .where(and(eq(trips.id, tripId), eq(trips.userId, user.id)));
+    refresh();
+    return { ok: true, added: result.added, updated: result.updated, removed: result.removed };
+  } catch (error) {
+    if (error instanceof GoogleCalendarError) return { error: error.message, reason: error.kind };
+    console.error("[gcal] sync failed:", error);
+    return { error: "Couldn't reach Google Calendar. Check your connection and try again.", reason: "other" };
+  }
+}
+
+/** Deletes the trip's calendar from the owner's Google Calendar. */
+export async function removeGoogleCalendar(tripId: string): Promise<{ error?: string; reason?: "connect" | "api" | "other" }> {
+  const user = await requireUser(`/trips/${tripId}`);
+  const trip = await getOwnedTrip(tripId, user.id);
+  if (!trip) return { error: "Trip not found." };
+  if (trip.googleCalendarId) {
+    try {
+      await deleteTripCalendar(user.id, trip.googleCalendarId);
+    } catch (error) {
+      if (error instanceof GoogleCalendarError) return { error: error.message, reason: error.kind };
+      console.error("[gcal] remove failed:", error);
+      return { error: "Couldn't reach Google Calendar. Try again." };
+    }
+  }
+  await db
+    .update(trips)
+    .set({ googleCalendarId: null, googleSyncedAt: null, updatedAt: trip.updatedAt })
+    .where(and(eq(trips.id, trip.id), eq(trips.userId, user.id)));
   refresh();
   return {};
 }

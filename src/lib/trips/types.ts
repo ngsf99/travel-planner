@@ -111,6 +111,8 @@ export type PlaceInfo = {
   openingHours: string[];
   /** Google's regular weekly hours as numbers. Null until fetched; empty when Google lists none. */
   openingPeriods: OpeningPeriod[] | null;
+  /** IANA time zone (e.g. "Asia/Tokyo"), or null for places cached before it was kept. */
+  timeZone: string | null;
 };
 
 /** A time in the place's own week: day 0 is Sunday, as Google gives it. */
@@ -447,6 +449,10 @@ export type TripMeta = {
   centerLng: number | null;
   /** Null until worked out, or when it was worked out for different dates. */
   weather: TripWeather | null;
+  /** Secret of the read-only share link, or null when the trip isn't shared. */
+  shareToken: string | null;
+  /** The trip's calendar in the owner's Google Calendar, once added there. */
+  googleCalendar: { id: string; syncedAt: string | null } | null;
   updatedAt: string; // ISO
 };
 

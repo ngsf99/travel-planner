@@ -20,6 +20,7 @@ const FIELD_MASK = [
   "places.googleMapsUri",
   "places.rating",
   "places.regularOpeningHours",
+  "places.timeZone",
 ].join(",");
 
 // Re-exported so existing imports from the Places client keep working.
@@ -34,6 +35,7 @@ type ApiPlace = {
   googleMapsUri?: string;
   rating?: number;
   regularOpeningHours?: ApiHours;
+  timeZone?: { id?: string };
 };
 
 type ApiTime = { day?: number; hour?: number; minute?: number };
@@ -100,6 +102,7 @@ export async function searchPlace(query: string, bias?: LatLng | null): Promise<
       rating: place.rating ?? null,
       openingHours: place.regularOpeningHours?.weekdayDescriptions ?? [],
       openingPeriods: toPeriods(place.regularOpeningHours),
+      timeZone: place.timeZone?.id ?? null,
     };
   } catch (error) {
     console.warn(`[places] search error for "${query}":`, error);
@@ -125,6 +128,7 @@ export async function upsertPlaces(list: PlaceInfo[]): Promise<void> {
         rating: sql`excluded.rating`,
         openingHours: sql`excluded.opening_hours`,
         openingPeriods: sql`excluded.opening_periods`,
+        timeZone: sql`coalesce(excluded.time_zone, ${places.timeZone})`,
         fetchedAt: sql`excluded.fetched_at`,
       },
     });
@@ -160,6 +164,32 @@ export async function saveHours(id: string, hours: { lines: string[]; periods: O
     .update(places)
     .set({ openingHours: hours.lines, openingPeriods: hours.periods, fetchedAt: new Date() })
     .where(eq(places.id, id));
+}
+
+/**
+ * A known place's IANA time zone (Place Details (New), time zone only), or null on failure.
+ * Only for places cached before time zones were kept: new searches already include it.
+ */
+export async function placeTimeZone(id: string): Promise<string | null> {
+  const key = serverKey();
+  if (!key || !/^[A-Za-z0-9_-]+$/.test(id)) return null;
+  try {
+    const response = await fetch(`https://places.googleapis.com/v1/places/${id}`, {
+      headers: { "X-Goog-Api-Key": key, "X-Goog-FieldMask": "timeZone" },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) {
+      console.warn(`[places] time zone failed (${response.status}) for ${id}: ${await response.text()}`);
+      return null;
+    }
+    const data = (await response.json()) as { timeZone?: { id?: string } };
+    const zone = data.timeZone?.id ?? null;
+    if (zone) await db.update(places).set({ timeZone: zone }).where(eq(places.id, id));
+    return zone;
+  } catch (error) {
+    console.warn(`[places] time zone error for ${id}:`, error);
+    return null;
+  }
 }
 
 const PHOTO_NAME = /^places\/[A-Za-z0-9_-]+\/photos\/[A-Za-z0-9_-]+$/;

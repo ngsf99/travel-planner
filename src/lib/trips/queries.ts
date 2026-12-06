@@ -141,6 +141,7 @@ export async function loadPlaces(snapshot: ItinerarySnapshot): Promise<Record<st
         rating: p.rating,
         openingHours: p.openingHours,
         openingPeriods: p.openingPeriods,
+        timeZone: p.timeZone,
       },
     ]),
   );
@@ -202,6 +203,10 @@ export function toTripMeta(row: TripRow): TripMeta {
       row.weather && row.weather.startDate === row.startDate && row.weather.endDate === row.endDate
         ? row.weather
         : null,
+    shareToken: row.shareToken,
+    googleCalendar: row.googleCalendarId
+      ? { id: row.googleCalendarId, syncedAt: row.googleSyncedAt?.toISOString() ?? null }
+      : null,
     updatedAt: row.updatedAt.toISOString(),
   };
 }
@@ -349,4 +354,34 @@ export async function loadExpenses(tripId: string): Promise<Expense[]> {
     method: row.method,
     note: row.note ?? "",
   }));
+}
+
+/** Share tokens are 32 URL-safe characters (24 random bytes). */
+export const isShareToken = (value: string) => /^[A-Za-z0-9_-]{32}$/.test(value);
+
+/**
+ * A trip opened through its read-only share link, with no sign-in: the plan, its places and the
+ * cached travel times only. Never the budget, bookings, spending, chat, names or the traveler's
+ * own notes. Null if the token is unknown, sharing was stopped or the plan isn't ready.
+ */
+export async function getSharedTrip(token: string) {
+  if (!isShareToken(token)) return null;
+  const [trip] = await db.select().from(trips).where(eq(trips.shareToken, token)).limit(1);
+  if (!trip || trip.status !== "ready") return null;
+  const snapshot = await loadSnapshot(trip);
+  const placesById = await loadPlaces(snapshot);
+  const travel = await cachedLegs(legPairs(snapshot, placesById));
+  return {
+    trip: {
+      id: trip.id,
+      title: trip.title,
+      destination: trip.destination,
+      startDate: trip.startDate,
+      endDate: trip.endDate,
+      travelers: trip.travelers,
+    },
+    snapshot,
+    places: placesById,
+    travel: travel.legs,
+  };
 }
