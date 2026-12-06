@@ -1,6 +1,5 @@
 import "server-only";
 
-import type Anthropic from "@anthropic-ai/sdk";
 import { randomUUID } from "node:crypto";
 
 import { tripLength } from "@/lib/dates";
@@ -16,6 +15,7 @@ import {
   type TripForPrompt,
 } from "./prompts";
 import { EditResponse, ItineraryOutput } from "./schemas";
+import type { Turn } from "./gemini";
 import { streamStructured } from "./structured";
 
 type Progress = (message: string) => void;
@@ -56,7 +56,7 @@ export async function generateItinerary(
 export type ChatTurn = { role: "user" | "assistant"; content: string };
 
 /**
- * Asks Claude for edit operations. Earlier turns go in as plain text (stable, cacheable);
+ * Asks the AI for edit operations. Earlier turns go in as plain text (stable, cacheable);
  * the current itinerary with fresh refs rides along with the new request.
  */
 export async function proposeEdits(input: {
@@ -70,7 +70,7 @@ export async function proposeEdits(input: {
 }): Promise<EditResponse & { idByRef: Map<string, string> }> {
   const { idByRef, refById } = buildRefs(input.snapshot);
 
-  const messages: Anthropic.Beta.BetaMessageParam[] = [
+  const messages: Turn[] = [
     ...normalizeHistory(input.history),
     {
       role: "user",
@@ -97,13 +97,13 @@ export async function proposeEdits(input: {
 }
 
 /** The API needs the conversation to start with a user turn and alternate roles. */
-function normalizeHistory(history: ChatTurn[]): Anthropic.Beta.BetaMessageParam[] {
-  const turns: Anthropic.Beta.BetaMessageParam[] = [];
+function normalizeHistory(history: ChatTurn[]): Turn[] {
+  const turns: Turn[] = [];
   for (const turn of history) {
     if (turns.length === 0 && turn.role !== "user") continue;
     const last = turns.at(-1);
     if (last && last.role === turn.role) {
-      last.content = `${last.content as string}\n\n${turn.content}`;
+      last.content = `${last.content}\n\n${turn.content}`;
     } else {
       turns.push({ role: turn.role, content: turn.content });
     }
