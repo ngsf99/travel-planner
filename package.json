@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
+    "@google/genai": "^3.7.0",
     "@neondatabase/serverless": "^1.2.2",
     "@vis.gl/react-google-maps": "^1.10.2",
     "better-auth": "^1.7.28",

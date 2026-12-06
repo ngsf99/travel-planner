@@ -2,12 +2,13 @@
 
 A personal AI travel planner. Describe a trip and Claude drafts a day-by-day itinerary at real venues. Each stop is resolved to a Google place and pinned on a map, and you refine the plan in chat. Every chat change can be undone.
 
-Next.js 16 (App Router, Cache Components) · React 19 · TypeScript · Tailwind CSS v4 · Neon Postgres + Drizzle · Better Auth (Google sign-in) · Anthropic SDK (`claude-opus-5-5`) · Google Maps Platform.
+Next.js 16 (App Router, Cache Components) · React 19 · TypeScript · Tailwind CSS v4 · Neon Postgres + Drizzle · Better Auth (Google sign-in) · Anthropic SDK (`claude-haiku-5-5`, planning only) · Google Gen AI SDK (Gemini free tier, everything else) · Google Maps Platform.
 
 ## First-time setup
 
 1. **Create the accounts and keys** listed in `.env.example`:
-   - **Anthropic:** an API key from console.anthropic.com. Set a monthly spend limit there.
+   - **Anthropic:** an API key from console.anthropic.com, used only to plan new trips. Buy a small prepaid credit and turn off auto-reload; when it runs out, planning uses Gemini.
+   - **Gemini:** a free API key from aistudio.google.com/api-keys, used for everything else. On the free tier Google may use requests to improve its products.
    - **Neon:** a new project. Copy the **pooled** connection string.
    - **Google Cloud:** one project with:
      - an OAuth consent screen (External, with your Gmail as a test user)
