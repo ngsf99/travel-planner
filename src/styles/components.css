@@ -611,3 +611,6 @@
 /* Inside the desktop side rail while it is shrunk to icons: `rail-mini:hidden` and so on.
    The phone menu shares the same navigation and never matches. */
 @custom-variant rail-mini (&:where([data-rail="collapsed"] .app-rail *));
+
+/* While the trips page is set to its list layout (lib/trips-view.ts). */
+@custom-variant trips-list (&:where([data-trips-view="list"] *));

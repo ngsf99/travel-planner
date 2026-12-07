@@ -32,6 +32,7 @@ import {
   type Expense,
   EMPTY_PROFILE,
   type ItinerarySnapshot,
+  type Money,
   type PlaceInfo,
   type SnapshotDay,
   type TravelerProfile,
@@ -78,6 +79,71 @@ export async function listTrips(userId: string) {
 }
 
 export type TripListItem = Awaited<ReturnType<typeof listTrips>>[number];
+
+/** What the trips page shows for a planned, upcoming trip beyond its name and dates. */
+export type TripOverview = TripListItem & {
+  summary: string | null;
+  children: number;
+  /** The estimate for everyone, and the traveler's budget in the same currency if there is one. */
+  money: { total: Money; currency: string; target: number | null } | null;
+  /** Things to book ahead: still open, how many of those are late, the next deadline, and how many are done. */
+  toBook: { open: number; late: number; nextBy: string | null; booked: number } | null;
+};
+
+/**
+ * The trips page's list. Upcoming planned trips also get their estimate and what's left to
+ * book, from the same cache-only calculation the trip page uses (no AI or Google calls). A
+ * trip whose extras can't be worked out still shows, just without them.
+ */
+export async function listTripOverviews(userId: string): Promise<TripOverview[]> {
+  const [list, rows, profile] = await Promise.all([
+    listTrips(userId),
+    db.select().from(trips).where(eq(trips.userId, userId)),
+    getProfile(userId),
+  ]);
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const today = new Date().toISOString().slice(0, 10);
+
+  return Promise.all(
+    list.map(async (item): Promise<TripOverview> => {
+      const row = byId.get(item.id);
+      const base = { ...item, summary: row?.summary ?? null, children: row?.childAges.length ?? 0, money: null, toBook: null };
+      if (!row || row.status !== "ready" || row.endDate < today) return base;
+      try {
+        const snapshot = await loadSnapshot(row);
+        const { budget } = await tripBudget(row, profile, snapshot);
+        const advice = bookAheadRows({
+          bookAhead: row.bookAhead,
+          snapshot,
+          places: {},
+          extras: budget.extras,
+          booked: new Set(budget.payments.items.map((i) => i.itemKey)),
+          destination: row.destination,
+          today,
+        }).filter((r) => !r.dismissed);
+        const open = advice.filter((r) => r.status !== "booked");
+        return {
+          ...base,
+          money:
+            budget.currency && budget.total.max > 0
+              ? { total: budget.total, currency: budget.currency, target: budget.target?.inTripCurrency ?? null }
+              : null,
+          toBook: row.bookAhead
+            ? {
+                open: open.length,
+                late: open.filter((r) => r.status === "late").length,
+                nextBy: open[0]?.bookBy ?? null,
+                booked: advice.length - open.length,
+              }
+            : null,
+        };
+      } catch (error) {
+        console.warn(`[trips] couldn't work out the overview for ${row.id}`, error);
+        return base;
+      }
+    }),
+  );
+}
 
 /**
  * The trips shown in the side rail: names and status only, in the same order as the trips

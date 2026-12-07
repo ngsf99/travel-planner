@@ -9,7 +9,7 @@ import { TripSummary } from "@/components/trip/trip-summary";
 import { TripWorkspace } from "@/components/trip/trip-workspace";
 import { requireUser } from "@/lib/auth/session";
 import { hasCalendarAccess } from "@/lib/calendar/google";
-import { formatDay, tripLength } from "@/lib/dates";
+import { countdown, formatDay, tripLength } from "@/lib/dates";
 import { getTripWorkspace } from "@/lib/trips/queries";
 
 export default function TripPage({ params }: PageProps<"/trips/[id]">) {
@@ -132,19 +132,6 @@ function Fact({ label, wide = false, children }: { label: string; wide?: boolean
       <dd className="font-semibold tabular-nums">{children}</dd>
     </div>
   );
-}
-
-/** "Starts in · 277 days", "Happening now · Day 2 of 5", "Ended · 3 days ago". Dates are YYYY-MM-DD. */
-function countdown(start: string, end: string, today: string): { label: string; value: string } {
-  if (today < start) {
-    const until = tripLength(today, start) - 1;
-    return until === 1 ? { label: "Starts", value: "Tomorrow" } : { label: "Starts in", value: `${until} days` };
-  }
-  if (today <= end) {
-    return { label: "Happening now", value: `Day ${tripLength(start, today)} of ${tripLength(start, end)}` };
-  }
-  const ago = tripLength(end, today) - 1;
-  return { label: "Ended", value: ago === 1 ? "Yesterday" : `${ago} days ago` };
 }
 
 function TripSkeleton() {
