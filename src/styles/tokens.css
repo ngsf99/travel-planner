@@ -143,6 +143,8 @@
   --grad-cool: linear-gradient(90deg, #a898f8, #75c4ef);
   --grad-warm: linear-gradient(100deg, #c68fce, #d8a8bd 55%, #e4b5ae);
   --grad-fresh: linear-gradient(90deg, #b7e8c8, #75c4ef 50%, #b28df3);
+  /* The cool gradient as a text fill: deepened here so it reads on the pale ground. */
+  --grad-text: linear-gradient(90deg, #5546d1, #1a78b8);
   --on-grad: #17171c;
   --on-grad-muted: #3d3540;
 
@@ -207,6 +209,7 @@
 
 /* Dark theme: a charcoal ground, slightly lighter cards, the same gradients. */
 :root[data-theme="dark"] {
+  --grad-text: var(--grad-cool);
   color-scheme: dark;
 
   --canvas: #1f1f1f;

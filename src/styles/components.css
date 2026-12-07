@@ -94,6 +94,16 @@
   background: var(--grad-fresh);
 }
 
+/* Lavender-to-sky as a text fill, for one heading per page. Wraps with the text, line by line. */
+@utility text-grad {
+  background: var(--grad-text);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
 /* Big rounded panel that fades from soft lavender into the page. */
 @utility hero-surface {
   border-radius: var(--radius-2xl);

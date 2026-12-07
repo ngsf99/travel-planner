@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarCheck, ChevronDown, ExternalLink, LoaderCircle } from "lucide-react";
+import { ChevronDown, ExternalLink, LoaderCircle } from "lucide-react";
 import { useState, useTransition } from "react";
 
 import { setBookAheadDismissed } from "@/lib/trips/actions";
@@ -31,69 +31,127 @@ function when(row: BookAheadRow): { text: string; tone: string } {
   return { text: `Book by ${shortDate(row.bookBy)}${opens}`, tone: row.status === "soon" ? "text-warning" : "text-fg-muted" };
 }
 
+/** The book-ahead list split into what's still to do and what's settled. */
+function split(rows: BookAheadRow[]) {
+  return {
+    todo: rows.filter((r) => !r.dismissed && r.status !== "booked"),
+    done: rows.filter((r) => r.dismissed || r.status === "booked"),
+  };
+}
+
+type TileProps = Pick<Props, "rows" | "status"> & { open: boolean; controls: string; onToggle: () => void };
+
+/** How many of them the tile lists. */
+const TILE_ROWS = 3;
+
 /**
- * What to book before the trip so it doesn't sell out: restaurants, timed tickets, tours and the
- * stay, with a book-by date from the day it's for, how to book, and links to search for it.
+ * What to book before the trip so it doesn't sell out, at a glance: how many are left, which are
+ * late, and the next few with their book-by dates.
  */
-export function BookAheadCard({ tripId, rows, status, bookings, context }: Props) {
-  const todo = rows.filter((r) => !r.dismissed && r.status !== "booked");
-  const done = rows.filter((r) => r.dismissed || r.status === "booked");
+export function BookAheadTile({ rows, status, open, controls, onToggle }: TileProps) {
+  const { todo, done } = split(rows);
   const late = todo.filter((r) => r.status === "late").length;
-  const next = todo[0];
+  const checking = status === "loading" && rows.length === 0;
 
   return (
-    <section id="book-ahead" className="card overflow-hidden" aria-label="Book ahead">
-      <details className="group">
-        <summary className="flex cursor-pointer list-none items-center gap-3.5 px-4 py-3.5 transition-colors hover:bg-fg/4 sm:px-5 [&::-webkit-details-marker]:hidden">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent-strong">
-            {status === "loading" && rows.length === 0 ? (
-              <LoaderCircle className="size-5 animate-spin" aria-hidden />
-            ) : (
-              <CalendarCheck className="size-5" aria-hidden />
-            )}
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="font-semibold">Book ahead</span>
-            <span className="block text-sm text-fg-muted">
-              {status === "loading" && rows.length === 0
-                ? "Checking what needs booking…"
-                : todo.length === 0
-                  ? rows.length
-                    ? "Everything that needs booking is booked."
-                    : "Nothing in this plan needs booking ahead."
-                  : `${todo.length} to book · next: ${next.title} by ${shortDate(next.bookBy)}`}
-            </span>
-          </span>
-          {late > 0 && <span className="badge badge-danger shrink-0">{late} late</span>}
-          <ChevronDown className="size-4 shrink-0 text-fg-subtle transition-transform group-open:rotate-180" aria-hidden />
-        </summary>
+    <section id="book-ahead" className="card flex flex-col p-4" aria-label="Book ahead">
+      <div className="flex items-center gap-2">
+        <p className="stat-label flex min-w-0 flex-1 items-center gap-2">
+          {checking && <LoaderCircle className="size-4 animate-spin" aria-hidden />}
+          Book ahead
+        </p>
+        {late > 0 ? (
+          <span className="badge badge-danger shrink-0">{late} late</span>
+        ) : (
+          todo.length > 0 && <span className="badge badge-warning shrink-0">{todo.length} to book</span>
+        )}
+      </div>
 
-        <div className="px-4 pb-4 sm:px-5">
-          {todo.length > 0 && (
-            <ul className="list-panels">
-              {todo.map((row) => (
-                <Row key={row.key} tripId={tripId} row={row} booking={bookings[row.key]} context={context} />
-              ))}
-            </ul>
-          )}
-          {done.length > 0 && (
-            <details className="mt-3">
-              <summary className="link-muted cursor-pointer text-sm">Booked or skipped ({done.length})</summary>
-              <ul className="list-panels mt-2">
-                {done.map((row) => (
-                  <Row key={row.key} tripId={tripId} row={row} booking={bookings[row.key]} context={context} />
-                ))}
-              </ul>
-            </details>
-          )}
-          <p className="hint mt-3">
-            Typical booking times from Claude, not live availability. Check the venue&apos;s own site for exact dates.
-            {status === "loading" && rows.length > 0 && " Updating for your latest changes…"}
-          </p>
-          {status && status !== "loading" && <p className="mt-1 text-xs text-warning">{status}</p>}
+      {todo.length > 0 ? (
+        <ul className="mt-2 space-y-1.5">
+          {todo.slice(0, TILE_ROWS).map((row) => (
+            <li key={row.key} className="flex items-baseline justify-between gap-3 text-sm">
+              <span className="min-w-0 truncate" title={row.title}>
+                {row.title}
+              </span>
+              <span
+                className={`shrink-0 text-xs font-semibold tabular-nums ${
+                  row.status === "late" ? "text-danger" : row.status === "soon" ? "text-warning" : "text-fg-muted"
+                }`}
+              >
+                {row.status === "late" ? "Book now" : `by ${shortDate(row.bookBy)}`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-2 text-sm text-fg-muted">
+          {checking
+            ? "Checking what needs booking…"
+            : rows.length
+              ? "Everything that needs booking is booked."
+              : "Nothing in this plan needs booking ahead."}
+        </p>
+      )}
+      {todo.length > 0 && (todo.length > TILE_ROWS || done.length > 0) && (
+        <p className="mt-1.5 text-xs text-fg-subtle">
+          {[todo.length > TILE_ROWS && `and ${todo.length - TILE_ROWS} more`, done.length > 0 && `${done.length} booked or skipped`]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      )}
+
+      {rows.length > 0 && (
+        <div className="mt-auto pt-3">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            aria-expanded={open}
+            aria-controls={controls}
+            onClick={onToggle}
+          >
+            {todo.length > 0 ? "How to book" : "See the list"}
+            <ChevronDown className={`size-4 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+          </button>
         </div>
-      </details>
+      )}
+      {status && status !== "loading" && <p className="mt-2 text-xs text-warning">{status}</p>}
     </section>
+  );
+}
+
+/**
+ * The full list: restaurants, timed tickets, tours and the stay, with a book-by date from the day
+ * it's for, how to book, and links to search for it.
+ */
+export function BookAheadDetails({ tripId, rows, status, bookings, context }: Props) {
+  const { todo, done } = split(rows);
+
+  return (
+    <div>
+      {todo.length > 0 && (
+        <ul className="list-panels">
+          {todo.map((row) => (
+            <Row key={row.key} tripId={tripId} row={row} booking={bookings[row.key]} context={context} />
+          ))}
+        </ul>
+      )}
+      {todo.length === 0 && <p className="text-fg-muted">Everything that needs booking is booked.</p>}
+      {done.length > 0 && (
+        <details className="mt-3" open={todo.length === 0}>
+          <summary className="link-muted cursor-pointer text-sm">Booked or skipped ({done.length})</summary>
+          <ul className="list-panels mt-2">
+            {done.map((row) => (
+              <Row key={row.key} tripId={tripId} row={row} booking={bookings[row.key]} context={context} />
+            ))}
+          </ul>
+        </details>
+      )}
+      <p className="hint mt-3">
+        Typical booking times from Claude, not live availability. Check the venue&apos;s own site for exact dates.
+        {status === "loading" && rows.length > 0 && " Updating for your latest changes…"}
+      </p>
+    </div>
   );
 }
 

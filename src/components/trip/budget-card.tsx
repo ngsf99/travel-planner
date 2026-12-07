@@ -30,7 +30,7 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 
 import { formatMoney, formatMoneyExact, formatMoneyRange } from "@/lib/money";
 import { saveExpense, setTravelers, setTripBudget, updateTripCosts } from "@/lib/trips/actions";
@@ -135,39 +135,49 @@ function describeBasis(basis: CostBasis, approx: boolean, travelers: number): st
   return `${value}${when}${travelers > 1 ? " for everyone" : ""}`;
 }
 
+type TileProps = Pick<Props, "budget" | "status" | "extrasStatus" | "stopsStatus" | "spending" | "savings" | "onDismissSavings"> & {
+  open: boolean;
+  /** Id of the details panel this tile opens. */
+  controls: string;
+  onToggle: () => void;
+  /** Opens the details with the "make it cheaper" form ready. */
+  onMakeCheaper: () => void;
+};
+
+/** How many parts of the total the tile lists. */
+const TILE_LINES = 4;
+
 /**
- * The estimated cost of the whole trip: the stops in the plan plus getting there, the stay,
- * transfers, getting around, meals, the traveler's own items and a buffer. Shown per person, for
- * the group, in the home currency, per day, against an optional budget for the trip.
+ * The estimated cost of the whole trip at a glance: per person and for the group, where it sits
+ * against the budget, the biggest parts of it, and what's paid and what to bring in cash. The full
+ * breakdown is in `BudgetDetails`.
  */
-export function BudgetCard({
-  tripId,
+export function BudgetTile({
   budget,
   status,
   extrasStatus,
   stopsStatus,
-  homeCurrency,
-  profileGaps,
-  stopNames,
   spending,
-  people,
-  onAddSpending,
-  onEditExpense,
-  onMakeCheaper,
   savings,
   onDismissSavings,
-}: Props) {
-  const [tab, setTab] = useState<Tab>("estimate");
+  open,
+  controls,
+  onToggle,
+  onMakeCheaper,
+}: TileProps) {
   const { currency } = budget;
   const statuses = [status, extrasStatus, stopsStatus];
   const loading = statuses.includes("loading");
+  const error = statuses.find((s) => s && s !== "loading");
 
   if (!currency) {
-    const error = statuses.find((s) => s && s !== "loading");
     return (
-      <section id="trip-costs" className="card flex items-center gap-3.5 px-4 py-3.5 sm:px-5" aria-live="polite">
-        <Tile>{loading ? <LoaderCircle className="size-5 animate-spin" aria-hidden /> : <Wallet className="size-5" aria-hidden />}</Tile>
-        <p className="min-w-0 flex-1 text-fg-muted">
+      <section id="trip-costs" className="card flex flex-col gap-2 p-4" aria-live="polite">
+        <p className="stat-label flex items-center gap-2">
+          {loading ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : <Wallet className="size-4" aria-hidden />}
+          Estimated cost
+        </p>
+        <p className="text-fg-muted">
           {loading
             ? "Adding up what your trip will cost…"
             : (error ?? "No prices in this plan yet. Ask the trip assistant to add cost estimates.")}
@@ -179,42 +189,74 @@ export function BudgetCard({
   const target = budget.target?.inTripCurrency ?? null;
   const verdict = standing(budget.total, target);
   const home = budget.home;
-  const inHome = (money: Money) =>
-    home ? formatMoneyRange({ min: money.min * home.rate, max: money.max * home.rate }, home.currency) : null;
   const wholeTrip = budget.extras.length > 0;
   const overLimits = (spending?.limits ?? []).filter((c) => c.estimate.level !== "ok" || c.spent.level === "over");
 
+  // The parts of the total, biggest first.
+  const lines: { key: string; icon: LucideIcon; label: string; total: Money }[] = [
+    { key: "stops", icon: Ticket, label: "Stops in your plan", total: budget.stops },
+    ...budget.extras.flatMap((line) =>
+      line.total && !line.off ? [{ key: line.id, icon: KIND_ICON[line.kind], label: line.label, total: line.total }] : [],
+    ),
+    ...(budget.cardFee && budget.cardFee.total.max > 0
+      ? [{ key: "card-fee", icon: CreditCard, label: "Card fees abroad", total: budget.cardFee.total }]
+      : []),
+    ...(budget.buffer.percent > 0
+      ? [{ key: "buffer", icon: LifeBuoy, label: `Buffer, ${budget.buffer.percent}%`, total: budget.buffer.total }]
+      : []),
+  ]
+    .filter((line) => line.total.max > 0)
+    .sort((x, y) => y.total.max - x.total.max);
+
+  const payments = budget.payments.items.filter((i) => !i.removed);
+  const overdue = payments.filter((i) => i.status === "overdue").length;
+
   return (
-    <section id="trip-costs" className="card overflow-hidden" aria-label="Estimated budget">
-      <div className="flex items-center gap-3.5 px-4 py-3.5 sm:px-5">
-        <Tile>{loading ? <LoaderCircle className="size-5 animate-spin" aria-hidden /> : <Wallet className="size-5" aria-hidden />}</Tile>
-        <div className="min-w-0 flex-1">
-          <p className="flex flex-wrap items-baseline gap-x-2">
-            <span className="text-xl font-bold tabular-nums">≈ {formatMoneyRange(budget.perPerson, currency)}</span>
-            <span className="text-sm text-fg-muted">per person</span>
-          </p>
-          <p className="mt-0.5 text-xs text-fg-subtle tabular-nums" aria-live="polite">
-            {budget.travelers > 1 && `${formatMoneyRange(budget.total, currency)} for ${budget.travelers} · `}
-            {home && `≈ ${inHome(budget.perPerson)} per person · `}
-            {extrasStatus === "loading"
-              ? "estimating getting there, stay, meals and fees…"
-              : stopsStatus === "loading"
-                ? "estimating missing prices…"
-                : wholeTrip
-                ? "whole trip"
-                : "stops in your plan"}
-          </p>
-        </div>
+    <section id="trip-costs" className="card flex flex-col p-4" aria-label="Estimated budget">
+      <div className="flex items-center gap-2">
+        <p className="stat-label flex min-w-0 flex-1 items-center gap-2">
+          {loading && <LoaderCircle className="size-4 animate-spin" aria-hidden />}
+          Estimated cost
+        </p>
         {verdict && <span className={`badge shrink-0 ${verdict.tone}`}>{verdict.label}</span>}
       </div>
+      <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
+        <span className="text-2xl font-bold tabular-nums">≈ {formatMoneyRange(budget.perPerson, currency)}</span>
+        <span className="text-sm text-fg-muted">per person</span>
+      </p>
+      <p className="mt-0.5 text-xs text-fg-subtle tabular-nums" aria-live="polite">
+        {budget.travelers > 1 && `${formatMoneyRange(budget.total, currency)} for ${budget.travelers} · `}
+        {home &&
+          `≈ ${formatMoneyRange({ min: budget.perPerson.min * home.rate, max: budget.perPerson.max * home.rate }, home.currency)} per person · `}
+        {extrasStatus === "loading"
+          ? "estimating getting there, stay, meals and fees…"
+          : stopsStatus === "loading"
+            ? "estimating missing prices…"
+            : wholeTrip
+              ? "whole trip"
+              : "stops in your plan"}
+      </p>
+
+      <div className="mt-3">
+        {target !== null && verdict ? (
+          <BudgetBar total={budget.total} target={target} currency={currency} verdict={verdict} compact />
+        ) : (
+          <p className="text-xs text-fg-muted">
+            {budget.target
+              ? `Your budget is in ${budget.target.currency}, which can't be converted to ${currency} right now.`
+              : "No budget set yet. Add one in the details to see how the plan compares."}
+          </p>
+        )}
+      </div>
+
       {overLimits.length > 0 && (
-        <p className="flex items-center gap-1.5 bg-danger-soft px-4 py-2 text-xs text-danger sm:px-5">
-          <TriangleAlert className="size-3.5 shrink-0" aria-hidden />
+        <p className="mt-3 flex items-start gap-1.5 rounded-lg bg-danger-soft px-3 py-2 text-xs text-danger">
+          <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
           {overLimits.map((check) => limitSentence(check, currency)).join(" · ")}
         </p>
       )}
       {savings !== null && (
-        <p className="flex items-center gap-2 bg-success-soft px-4 py-2 text-xs sm:px-5">
+        <p className="mt-3 flex items-center gap-2 rounded-lg bg-success-soft px-3 py-2 text-xs">
           <span className="min-w-0 flex-1">
             {Math.abs(savings) < 1
               ? "Make it cheaper: no change to the estimate yet."
@@ -228,71 +270,155 @@ export function BudgetCard({
         </p>
       )}
 
-      <details className="group">
-        <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 transition-colors hover:bg-surface-muted/60 sm:px-5 [&::-webkit-details-marker]:hidden">
-          <span className="min-w-0 flex-1">
-            <span className="font-semibold">Budget details</span>
-            <span className="text-fg-muted">
-              {" · "}
-              {budget.target
-                ? `Your budget ${formatMoney(budget.target.amount, budget.target.currency)}`
-                : "Set a budget for the trip"}
-            </span>
-          </span>
-          <ChevronDown className="size-4 shrink-0 text-fg-subtle transition-transform group-open:rotate-180" aria-hidden />
-        </summary>
-
-        <div className="space-y-5 px-4 pb-4 sm:px-5">
-          {target !== null && verdict && <BudgetBar total={budget.total} target={target} currency={currency} verdict={verdict} />}
-          {budget.target && target === null && (
-            <p className="text-xs text-fg-muted">
-              Your budget is in {budget.target.currency}, which can&apos;t be converted to {currency} right now, so it
-              isn&apos;t compared.
-            </p>
+      {/* On phones the list waits in the details, so the day plan isn't pushed a screen down. */}
+      <div className="hidden sm:block">
+        <h3 className="mt-4 text-xs font-semibold text-fg-subtle">Biggest costs{budget.travelers > 1 ? `, for ${budget.travelers}` : ""}</h3>
+        <ul className="mt-1.5 space-y-1.5">
+          {lines.slice(0, TILE_LINES).map(({ key, icon: Icon, label, total }) => (
+            <li key={key} className="flex items-baseline justify-between gap-3 text-sm">
+              <span className="flex min-w-0 items-center gap-1.5">
+                <Icon className="size-3.5 shrink-0 self-center text-fg-subtle" aria-hidden />
+                <span className="truncate">{label}</span>
+              </span>
+              <span className="shrink-0 tabular-nums">{formatMoneyRange(total, currency)}</span>
+            </li>
+          ))}
+          {extrasStatus === "loading" && budget.extras.length === 0 && (
+            <li className="flex items-center gap-2 text-xs text-fg-muted">
+              <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
+              Estimating getting there, your stay, getting around and meals…
+            </li>
           )}
+          {lines.length > TILE_LINES && <li className="text-xs text-fg-subtle">and {lines.length - TILE_LINES} more in the details</li>}
+        </ul>
 
-          <div role="tablist" aria-label="Budget views" className="segmented">
-            {(
-              [
-                ["estimate", "Estimate"],
-                ["payments", "Payments"],
-                ["spending", "Spending"],
-                ["cash", "Cash"],
-              ] as const
-            ).map(([value, text]) => (
-              <button
-                key={value}
-                type="button"
-                role="tab"
-                aria-selected={tab === value}
-                onClick={() => setTab(value)}
-                className="segmented-item"
-              >
+        {(budget.payments.booked > 0 || budget.cash.total.max > 0) && (
+          <ul className="mt-3 space-y-1 text-xs text-fg-muted tabular-nums">
+            {budget.payments.booked > 0 && (
+              <li className="flex items-center gap-1.5">
+                <CreditCard className="size-3.5 shrink-0 text-fg-subtle" aria-hidden />
                 <span>
-                  {text}
-                  {value === "payments" && budget.payments.items.some((i) => i.status === "overdue") && (
-                    <span className="ml-1 inline-block size-1.5 rounded-full bg-danger align-middle" aria-label="overdue payments" />
-                  )}
+                  {formatMoney(budget.payments.paid, currency)} paid of {formatMoney(budget.payments.booked, currency)} booked
+                  {overdue > 0 && <span className="font-semibold text-danger"> · {overdue} overdue</span>}
                 </span>
-              </button>
-            ))}
-          </div>
+              </li>
+            )}
+            {budget.cash.total.max > 0 && (
+              <li className="flex items-center gap-1.5">
+                <Banknote className="size-3.5 shrink-0 text-fg-subtle" aria-hidden />
+                Bring ≈ {formatMoneyRange(budget.cash.total, currency)} in cash
+              </li>
+            )}
+          </ul>
+        )}
+      </div>
 
-          {tab === "payments" && <Payments budget={budget} currency={currency} stopNames={stopNames} />}
-          {tab === "cash" && <CashView budget={budget} currency={currency} stopNames={stopNames} />}
-          {tab === "spending" && spending && (
-            <SpendingView
-              tripId={tripId}
-              budget={budget}
-              spending={spending}
-              stopNames={stopNames}
-              onAdd={() => onAddSpending()}
-              onEdit={onEditExpense}
-            />
-          )}
+      <div className="mt-auto flex flex-wrap gap-2 pt-4">
+        <button type="button" className="btn btn-secondary btn-sm" aria-expanded={open} aria-controls={controls} onClick={onToggle}>
+          Budget details
+          <ChevronDown className={`size-4 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+        </button>
+        <button type="button" className="btn btn-soft btn-sm" onClick={onMakeCheaper}>
+          <BadgePercent className="size-4" aria-hidden /> Make it cheaper
+        </button>
+      </div>
+      {error && <p className="mt-2 text-xs text-warning">{error}</p>}
+    </section>
+  );
+}
 
-          {tab === "estimate" && (
-            <>
+type DetailsProps = Omit<Props, "savings" | "onDismissSavings"> & {
+  /** Whether the "make it cheaper" form is showing. */
+  cheaperOpen: boolean;
+  onCheaperOpenChange: (open: boolean) => void;
+};
+
+/**
+ * Everything behind the estimate: the stops in the plan plus getting there, the stay, transfers,
+ * getting around, meals, the traveler's own items and a buffer, with payments, spending and cash.
+ */
+export function BudgetDetails({
+  tripId,
+  budget,
+  status,
+  extrasStatus,
+  stopsStatus,
+  homeCurrency,
+  profileGaps,
+  stopNames,
+  spending,
+  people,
+  onAddSpending,
+  onEditExpense,
+  onMakeCheaper,
+  cheaperOpen,
+  onCheaperOpenChange,
+}: DetailsProps) {
+  const [tab, setTab] = useState<Tab>("estimate");
+  const { currency } = budget;
+  const statuses = [status, extrasStatus, stopsStatus];
+  if (!currency) return null;
+
+  const target = budget.target?.inTripCurrency ?? null;
+  const verdict = standing(budget.total, target);
+  // The form's "ask" closes it; opening it from the tile shows the Estimate tab it lives on.
+  const shown = cheaperOpen ? "estimate" : tab;
+
+  return (
+    <div className="space-y-5">
+      {target !== null && verdict && <BudgetBar total={budget.total} target={target} currency={currency} verdict={verdict} />}
+      {budget.target && target === null && (
+        <p className="text-xs text-fg-muted">
+          Your budget is in {budget.target.currency}, which can&apos;t be converted to {currency} right now, so it
+          isn&apos;t compared.
+        </p>
+      )}
+
+      <div role="tablist" aria-label="Budget views" className="segmented">
+        {(
+          [
+            ["estimate", "Estimate"],
+            ["payments", "Payments"],
+            ["spending", "Spending"],
+            ["cash", "Cash"],
+          ] as const
+        ).map(([value, text]) => (
+          <button
+            key={value}
+            type="button"
+            role="tab"
+            aria-selected={shown === value}
+            onClick={() => {
+              setTab(value);
+              if (value !== "estimate") onCheaperOpenChange(false);
+            }}
+            className="segmented-item"
+          >
+            <span>
+              {text}
+              {value === "payments" && budget.payments.items.some((i) => i.status === "overdue") && (
+                <span className="ml-1 inline-block size-1.5 rounded-full bg-danger align-middle" aria-label="overdue payments" />
+              )}
+            </span>
+          </button>
+        ))}
+      </div>
+
+      {shown === "payments" && <Payments budget={budget} currency={currency} stopNames={stopNames} />}
+      {shown === "cash" && <CashView budget={budget} currency={currency} stopNames={stopNames} />}
+      {shown === "spending" && spending && (
+        <SpendingView
+          tripId={tripId}
+          budget={budget}
+          spending={spending}
+          stopNames={stopNames}
+          onAdd={() => onAddSpending()}
+          onEdit={onEditExpense}
+        />
+      )}
+
+      {shown === "estimate" && (
+        <>
           <Travelers
             key={`${budget.travelers}-${budget.childAges.join(",")}`}
             tripId={tripId}
@@ -301,7 +427,13 @@ export function BudgetCard({
             names={people.filter((p) => !p.child).map((p) => p.name)}
           />
 
-          <MakeCheaper days={budget.byDay.length} currency={currency} onSend={onMakeCheaper} />
+          <MakeCheaper
+            days={budget.byDay.length}
+            currency={currency}
+            open={cheaperOpen}
+            onOpenChange={onCheaperOpenChange}
+            onSend={onMakeCheaper}
+          />
 
           <Limits tripId={tripId} checks={spending?.limits ?? []} currency={currency} homeCurrency={homeCurrency} />
 
@@ -350,53 +482,42 @@ export function BudgetCard({
               </div>
             )}
           </div>
+        </>
+      )}
 
-            </>
-          )}
+      <BudgetForm
+        key={`${budget.target?.amount ?? ""}-${budget.target?.currency ?? ""}`}
+        tripId={tripId}
+        target={budget.target}
+        travelers={budget.travelers}
+        defaultCurrency={budget.target?.currency ?? homeCurrency}
+      />
 
-          <BudgetForm
-            key={`${budget.target?.amount ?? ""}-${budget.target?.currency ?? ""}`}
-            tripId={tripId}
-            target={budget.target}
-            travelers={budget.travelers}
-            defaultCurrency={budget.target?.currency ?? homeCurrency}
-          />
+      <div className="flex flex-wrap gap-2">
+        <a href={`/api/trips/${tripId}/budget.csv`} className="btn btn-secondary btn-sm">
+          <Download className="size-4" aria-hidden /> Download spreadsheet
+        </a>
+        <Link href={`/trips/${tripId}/budget`} className="btn btn-ghost btn-sm">
+          <Printer className="size-4" aria-hidden /> Print summary
+        </Link>
+      </div>
 
-          <div className="flex flex-wrap gap-2">
-            <a href={`/api/trips/${tripId}/budget.csv`} className="btn btn-secondary btn-sm">
-              <Download className="size-4" aria-hidden /> Download spreadsheet
-            </a>
-            <Link href={`/trips/${tripId}/budget`} className="btn btn-ghost btn-sm">
-              <Printer className="size-4" aria-hidden /> Print summary
-            </Link>
-          </div>
-
-          <p className="hint">
-            Trip costs and guessed prices are typical prices estimated by Claude, not quotes: replace them with what you
-            actually pay. Getting there starts from the home airport in your profile, and visa fees use your passport
-            country.
-            {budget.ratesDate && ` Exchange rates from the European Central Bank, ${budget.ratesDate}.`}
-          </p>
-          {statuses.map(
-            (message, i) =>
-              message &&
-              message !== "loading" && (
-                <p key={i} className="text-xs text-warning">
-                  {message}
-                </p>
-              ),
-          )}
-        </div>
-      </details>
-    </section>
-  );
-}
-
-function Tile({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent-strong">
-      {children}
-    </span>
+      <p className="hint">
+        Trip costs and guessed prices are typical prices estimated by Claude, not quotes: replace them with what you
+        actually pay. Getting there starts from the home airport in your profile, and visa fees use your passport
+        country.
+        {budget.ratesDate && ` Exchange rates from the European Central Bank, ${budget.ratesDate}.`}
+      </p>
+      {statuses.map(
+        (message, i) =>
+          message &&
+          message !== "loading" && (
+            <p key={i} className="text-xs text-warning">
+              {message}
+            </p>
+          ),
+      )}
+    </div>
   );
 }
 
@@ -788,9 +909,25 @@ function limitSentence(check: LimitCheck, currency: string): string {
 }
 
 /** Ask the trip assistant to cut costs, for the whole trip, one day or one type of spending. */
-function MakeCheaper({ days, currency, onSend }: { days: number; currency: string; onSend: (text: string) => void }) {
-  const [open, setOpen] = useState(false);
+function MakeCheaper({
+  days,
+  currency,
+  open,
+  onOpenChange: setOpen,
+  onSend,
+}: {
+  days: number;
+  currency: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSend: (text: string) => void;
+}) {
+  const form = useRef<HTMLFormElement>(null);
   const [scope, setScope] = useState("trip");
+  // Opened from the cost tile, the form can be below the fold.
+  useEffect(() => {
+    if (open) form.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [open]);
   const [target, setTarget] = useState("");
 
   if (!open) {
@@ -810,7 +947,8 @@ function MakeCheaper({ days, currency, onSend }: { days: number; currency: strin
   ];
   return (
     <form
-      className="panel-muted space-y-3 px-3 py-3"
+      ref={form}
+      className="panel-muted scroll-mb-6 space-y-3 px-3 py-3"
       onSubmit={(e) => {
         e.preventDefault();
         const what = scopes.find(([key]) => key === scope)?.[1] ?? "the whole trip";
@@ -1686,11 +1824,14 @@ function BudgetBar({
   target,
   currency,
   verdict,
+  compact = false,
 }: {
   total: Money;
   target: number;
   currency: string;
   verdict: Standing;
+  /** A shorter caption, for the tile (the total is right above it). */
+  compact?: boolean;
 }) {
   const scale = Math.max(target, total.max) * 1.08 || 1;
   const pct = (value: number) => `${Math.min(100, (value / scale) * 100)}%`;
@@ -1706,8 +1847,14 @@ function BudgetBar({
         <div className="absolute -inset-y-1 w-0.5 rounded-full bg-fg" style={{ left: pct(target) }} aria-hidden />
       </div>
       <p className="mt-2 text-xs text-fg-muted tabular-nums">
-        Trip ≈ {formatMoneyRange(total, currency)} against your {formatMoney(target, currency)}
-        {left >= 0 ? ` · about ${formatMoney(left, currency)} to spare at the high end` : ""}
+        {compact
+          ? `Your budget ${formatMoney(target, currency)}`
+          : `Trip ≈ ${formatMoneyRange(total, currency)} against your ${formatMoney(target, currency)}`}
+        {left >= 0
+          ? ` · about ${formatMoney(left, currency)} to spare${compact ? "" : " at the high end"}`
+          : compact
+            ? ` · up to ${formatMoney(-left, currency)} over`
+            : ""}
       </p>
     </div>
   );
