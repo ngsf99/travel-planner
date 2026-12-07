@@ -10,16 +10,8 @@ export const metadata: Metadata = { title: "Traveler profile" };
 
 export default function ProfilePage() {
   return (
-    <div className="container-narrow">
-      <header className="page-header">
-        <div>
-          <h1 className="page-title">Traveler profile</h1>
-          <p className="page-subtitle">
-            Claude reads this before planning or changing any trip. Anything a specific trip says overrides it.
-          </p>
-        </div>
-      </header>
-      <Suspense fallback={<div className="skeleton h-96 rounded-lg" />}>
+    <div className="container-page">
+      <Suspense fallback={<ProfileSkeleton />}>
         <LoadedProfileForm />
       </Suspense>
     </div>
@@ -29,5 +21,18 @@ export default function ProfilePage() {
 async function LoadedProfileForm() {
   const user = await requireUser("/profile");
   const profile = await getProfile(user.id);
-  return <ProfileForm profile={profile} />;
+  return <ProfileForm profile={profile} user={{ name: user.name, email: user.email, image: user.image }} />;
+}
+
+function ProfileSkeleton() {
+  return (
+    <div aria-hidden>
+      <div className="skeleton h-8 w-56" />
+      <div className="skeleton mt-2 mb-6 h-4 w-96 max-w-full" />
+      <div className="grid gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
+        <div className="skeleton h-64 rounded-xl" />
+        <div className="skeleton h-[32rem] rounded-xl" />
+      </div>
+    </div>
+  );
 }
