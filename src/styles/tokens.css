@@ -187,6 +187,9 @@
   --shadow-color: rgb(20 20 30 / 0.08);
   --shadow-strong: rgb(60 60 90 / 0.22);
 
+  /* Behind a dialog. */
+  --scrim: rgb(20 20 30 / 0.45);
+
   /* Layout */
   --sidebar-w: 14rem;
   --topbar-h: 3.75rem;
@@ -205,6 +208,11 @@
   :root {
     --page-gutter: 2rem;
   }
+}
+
+/* The side rail shrunk to icons (lib/rail.ts). */
+:root[data-rail="collapsed"] {
+  --sidebar-w: 4rem;
 }
 
 /* Dark theme: a charcoal ground, slightly lighter cards, the same gradients. */

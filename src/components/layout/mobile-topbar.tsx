@@ -46,7 +46,7 @@ export function MobileTopbar({ nav }: { nav: React.ReactNode }) {
           id="mobile-nav"
           className="max-h-[calc(100dvh-var(--topbar-h))] overflow-y-auto rounded-b-2xl bg-rail px-(--page-gutter) pt-2 pb-4 shadow-lg"
           onClick={(event) => {
-            if ((event.target as HTMLElement).closest("a")) close();
+            if ((event.target as HTMLElement).closest("a, [data-closes-menu]")) close();
           }}
         >
           {nav}

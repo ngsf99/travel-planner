@@ -66,9 +66,9 @@ export function ThemeToggle({ variant = "icon" }: { variant?: "icon" | "row" }) 
   };
 
   return variant === "row" ? (
-    <button type="button" onClick={toggle} className="nav-item w-full">
+    <button type="button" onClick={toggle} title={label} className="nav-item w-full rail-mini:justify-center rail-mini:px-0">
       <Icon className="size-4 shrink-0" aria-hidden />
-      {label}
+      <span className="rail-mini:sr-only">{label}</span>
     </button>
   ) : (
     <button type="button" onClick={toggle} className="btn btn-ghost btn-icon" title={`Switch to ${label.toLowerCase()}`}>

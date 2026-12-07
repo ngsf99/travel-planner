@@ -607,3 +607,7 @@
   background: var(--surface-muted);
   animation: var(--animate-pulse);
 }
+
+/* Inside the desktop side rail while it is shrunk to icons: `rail-mini:hidden` and so on.
+   The phone menu shares the same navigation and never matches. */
+@custom-variant rail-mini (&:where([data-rail="collapsed"] .app-rail *));

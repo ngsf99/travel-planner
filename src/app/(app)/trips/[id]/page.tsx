@@ -49,7 +49,7 @@ async function Trip({ params }: { params: PageProps<"/trips/[id]">["params"] }) 
       </nav>
       <div className="flex items-start gap-3.5">
         {/* The start date as a calendar tile. The strip below says it in words, so it's decoration. */}
-        <div className="card mt-1 w-14 shrink-0 overflow-hidden text-center max-sm:hidden" aria-hidden>
+        <div className="card mt-1 hidden w-14 shrink-0 overflow-hidden text-center @md:block" aria-hidden>
           <p className="bg-fg text-[0.6875rem] leading-5 font-bold tracking-wider text-surface uppercase">
             {start.toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" })}
           </p>

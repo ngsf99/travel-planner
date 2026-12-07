@@ -8,6 +8,8 @@ import { getSession } from "@/lib/auth/session";
 import { listTripLinks } from "@/lib/trips/queries";
 
 import { Logo } from "./logo";
+import { QuickSwitch } from "./quick-switch";
+import { RailToggle } from "./rail-toggle";
 import { SidebarNav } from "./sidebar-nav";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -17,11 +19,14 @@ import { ThemeToggle } from "./theme-toggle";
  */
 export function AppSidebar() {
   return (
-    <aside className="sticky top-0 hidden h-dvh flex-col bg-rail lg:flex print:hidden">
-      <div className="flex h-(--topbar-h) shrink-0 items-center px-4">
-        <Logo href="/trips" />
+    <aside id="app-rail" className="app-rail sticky top-0 hidden h-dvh flex-col bg-rail lg:flex print:hidden">
+      <div className="flex h-(--topbar-h) shrink-0 items-center justify-between gap-2 pr-2 pl-4 rail-mini:justify-center rail-mini:px-0">
+        <div className="min-w-0 rail-mini:hidden">
+          <Logo href="/trips" />
+        </div>
+        <RailToggle />
       </div>
-      <div className="flex-1 overflow-y-auto px-2 pt-1 pb-3">
+      <div className="flex-1 overflow-x-hidden overflow-y-auto px-2 pt-1 pb-3">
         <RailNav />
       </div>
       <div className="flex flex-col gap-2 p-2">
@@ -43,6 +48,21 @@ export function RailNav() {
   );
 }
 
+/** Jump to a trip by name (⌘K). Mounted once in the app layout; the rail's search row opens it. */
+export function QuickSwitcher() {
+  return (
+    <Suspense fallback={null}>
+      <SwitcherWithTrips />
+    </Suspense>
+  );
+}
+
+async function SwitcherWithTrips() {
+  const session = await getSession();
+  if (!session) return null;
+  return <QuickSwitch trips={await listTripLinks(session.user.id)} />;
+}
+
 async function NavWithTrips() {
   // Pages do the real gate (requireUser); signed out, the rail simply has no trips.
   const session = await getSession();
@@ -61,7 +81,10 @@ async function SidebarUser() {
     .toUpperCase();
 
   return (
-    <div className="flex items-center gap-2 rounded-md bg-surface p-1.5 pl-2 shadow-xs">
+    <div
+      title={user?.name ?? undefined}
+      className="flex items-center gap-2 rounded-md bg-surface p-1.5 pl-2 shadow-xs rail-mini:justify-center rail-mini:bg-transparent rail-mini:p-1 rail-mini:shadow-none"
+    >
       {user?.image ? (
         <img src={user.image} alt="" referrerPolicy="no-referrer" className="size-7 rounded-full bg-surface-muted" />
       ) : (
@@ -69,11 +92,11 @@ async function SidebarUser() {
           {initials}
         </span>
       )}
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 rail-mini:hidden">
         <p className="truncate text-sm leading-4 font-semibold">{user?.name ?? "Signed out"}</p>
         <p className="truncate text-xs text-fg-subtle">{user?.email}</p>
       </div>
-      <form action={signOut}>
+      <form action={signOut} className="rail-mini:hidden">
         <button type="submit" className="btn btn-ghost btn-icon btn-sm" title="Sign out">
           <LogOut className="size-4" aria-hidden />
           <span className="sr-only">Sign out</span>

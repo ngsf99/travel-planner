@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Figtree } from "next/font/google";
 
+import { RAIL_SCRIPT } from "@/lib/rail";
 import { THEME_COLOR, THEME_SCRIPT } from "@/lib/theme";
 
 import "./globals.css";
@@ -22,10 +23,11 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     // The inline script sets data-theme before first paint (saved choice, else the system's),
-    // so the attribute may differ from what was rendered: hence suppressHydrationWarning.
+    // so the attribute may differ from what was rendered: hence suppressHydrationWarning. It also
+    // sets data-rail when the side rail was left collapsed.
     <html lang="en" data-theme="light" className={figtree.variable} suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT + ";" + RAIL_SCRIPT }} />
       </head>
       <body className="min-h-dvh bg-canvas font-sans text-base text-fg">{children}</body>
     </html>

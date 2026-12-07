@@ -1,32 +1,12 @@
 "use client";
 
-import {
-  CalendarCheck,
-  FileText,
-  LayoutGrid,
-  ListChecks,
-  Map,
-  MapPin,
-  Plus,
-  Sparkles,
-  UserRound,
-  Wallet,
-  type LucideIcon,
-} from "lucide-react";
+import { LayoutGrid, MapPin, Plus, Search, UserRound, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
 
+import { QUICK_SWITCH_EVENT } from "@/lib/rail";
 import type { TripLink } from "@/lib/trips/queries";
-
-/** Sections of an open trip. Each is an element id in the trip workspace. */
-const TRIP_SECTIONS: { hash: string; label: string; icon: LucideIcon }[] = [
-  { hash: "itinerary", label: "Itinerary", icon: ListChecks },
-  { hash: "trip-map", label: "Map", icon: Map },
-  { hash: "trip-costs", label: "Budget", icon: Wallet },
-  { hash: "book-ahead", label: "Book ahead", icon: CalendarCheck },
-  { hash: "trip-chat", label: "Assistant", icon: Sparkles },
-];
 
 /** How many trips the rail lists before pointing at the trips page. */
 const MAX_TRIPS = 6;
@@ -66,31 +46,31 @@ function NavLinks({ path, trips }: Props & { path: string | null }) {
   return (
     <nav aria-label="Main" className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
-        <Link href="/trips/new" className="btn btn-dark mb-2 justify-start gap-2 px-3">
-          <Plus className="size-4" strokeWidth={2.5} aria-hidden />
-          New trip
+        <Link
+          href="/trips/new"
+          title="New trip"
+          className="btn btn-dark mb-2 justify-start gap-2 px-3 rail-mini:justify-center rail-mini:px-0"
+        >
+          <Plus className="size-4 shrink-0" strokeWidth={2.5} aria-hidden />
+          <span className="rail-mini:sr-only">New trip</span>
         </Link>
+        <button
+          type="button"
+          data-closes-menu
+          title="Search trips"
+          className="nav-item w-full text-left rail-mini:justify-center rail-mini:px-0"
+          onClick={() => window.dispatchEvent(new Event(QUICK_SWITCH_EVENT))}
+        >
+          <Search className="size-4 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1 truncate rail-mini:sr-only">Search trips</span>
+          <kbd className="shrink-0 rounded-sm bg-surface-muted px-1.5 font-sans text-xs font-medium text-fg-subtle max-lg:hidden rail-mini:hidden">
+            ⌘K
+          </kbd>
+        </button>
         <NavRow href="/trips" icon={LayoutGrid} current={path === "/trips"}>
           All trips
         </NavRow>
       </div>
-
-      {open?.status === "ready" && (
-        <Group label="This trip">
-          {TRIP_SECTIONS.map(({ hash, label, icon }) => (
-            <NavRow key={hash} href={`/trips/${open.id}#${hash}`} icon={icon}>
-              {label}
-            </NavRow>
-          ))}
-          <NavRow
-            href={`/trips/${open.id}/budget`}
-            icon={FileText}
-            current={path === `/trips/${open.id}/budget`}
-          >
-            Budget report
-          </NavRow>
-        </Group>
-      )}
 
       {listed.length > 0 && (
         <Group label="Your trips">
@@ -99,14 +79,15 @@ function NavLinks({ path, trips }: Props & { path: string | null }) {
               key={trip.id}
               href={`/trips/${trip.id}`}
               icon={MapPin}
-              current={trip.id === openId && path === `/trips/${trip.id}`}
+              monogram={monogram(trip.title || trip.destination)}
+              current={trip.id === openId}
               note={STATUS_NOTE[trip.status]}
             >
               {trip.title || trip.destination}
             </NavRow>
           ))}
           {trips.length > listed.length && (
-            <Link href="/trips" className="nav-item text-fg-subtle">
+            <Link href="/trips" className="nav-item text-fg-subtle rail-mini:hidden">
               <span className="size-4" aria-hidden />
               {trips.length - listed.length} more
             </Link>
@@ -126,30 +107,50 @@ function NavLinks({ path, trips }: Props & { path: string | null }) {
 function Group({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-1">
-      <p className="nav-label">{label}</p>
+      <p className="nav-label rail-mini:sr-only">{label}</p>
       {children}
     </div>
   );
 }
 
+/** Two letters to tell trips apart when the rail shows icons only. */
+function monogram(name: string) {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const letters = words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? "?").slice(0, 2);
+  return letters.toUpperCase();
+}
+
 function NavRow({
   href,
   icon: Icon,
+  monogram,
   current = false,
   note,
   children,
 }: {
   href: string;
   icon: LucideIcon;
+  /** Shown instead of the icon while the rail is collapsed. */
+  monogram?: string;
   current?: boolean;
   note?: string;
-  children: React.ReactNode;
+  children: string;
 }) {
   return (
-    <Link href={href} aria-current={current ? "page" : undefined} className="nav-item">
-      <Icon className="size-4 shrink-0" aria-hidden />
-      <span className="min-w-0 flex-1 truncate">{children}</span>
-      {note && <span className="shrink-0 text-xs font-medium opacity-70">{note}</span>}
+    <Link
+      href={href}
+      title={note ? `${children} · ${note}` : children}
+      aria-current={current ? "page" : undefined}
+      className="nav-item rail-mini:justify-center rail-mini:px-0"
+    >
+      <Icon className={`size-4 shrink-0 ${monogram ? "rail-mini:hidden" : ""}`} aria-hidden />
+      {monogram && (
+        <span className="hidden text-xs font-bold tracking-wide rail-mini:block" aria-hidden>
+          {monogram}
+        </span>
+      )}
+      <span className="min-w-0 flex-1 truncate rail-mini:sr-only">{children}</span>
+      {note && <span className="shrink-0 text-xs font-medium opacity-70 rail-mini:hidden">{note}</span>}
     </Link>
   );
 }
