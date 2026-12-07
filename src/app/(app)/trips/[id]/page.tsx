@@ -4,8 +4,10 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { DeleteTripButton } from "@/components/trip/delete-trip-button";
+import { ShareTripButton } from "@/components/trip/share-trip-button";
 import { TripWorkspace } from "@/components/trip/trip-workspace";
 import { requireUser } from "@/lib/auth/session";
+import { hasCalendarAccess } from "@/lib/calendar/google";
 import { formatRange, tripLength } from "@/lib/dates";
 import { getTripWorkspace } from "@/lib/trips/queries";
 
@@ -22,7 +24,7 @@ export default function TripPage({ params }: PageProps<"/trips/[id]">) {
 async function Trip({ params }: { params: PageProps<"/trips/[id]">["params"] }) {
   const { id } = await params;
   const user = await requireUser(`/trips/${id}`);
-  const data = await getTripWorkspace(id, user.id);
+  const [data, calendarConnected] = await Promise.all([getTripWorkspace(id, user.id), hasCalendarAccess(user.id)]);
   if (!data) notFound();
 
   const { trip } = data;
@@ -62,7 +64,19 @@ async function Trip({ params }: { params: PageProps<"/trips/[id]">["params"] }) 
           </div>
           {data.snapshot.summary && <p className="mt-4 max-w-3xl text-fg-muted">{data.snapshot.summary}</p>}
         </div>
-        <DeleteTripButton tripId={trip.id} />
+        <div className="flex shrink-0 items-center gap-1">
+          {trip.status === "ready" && (
+            <ShareTripButton
+              tripId={trip.id}
+              shareToken={trip.shareToken}
+              reminderCount={data.bookAhead.rows.filter((r) => !r.dismissed && r.status !== "booked").length}
+              googleCalendar={trip.googleCalendar}
+              calendarConnected={calendarConnected}
+              startDate={trip.startDate}
+            />
+          )}
+          <DeleteTripButton tripId={trip.id} />
+        </div>
       </header>
 
       <TripWorkspace
