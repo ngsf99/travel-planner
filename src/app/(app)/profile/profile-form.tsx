@@ -165,7 +165,7 @@ export function ProfileForm({ profile }: { profile: TravelerProfile }) {
 
 function Section({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
   return (
-    <fieldset className="card-body space-y-4 border-b last-of-type:border-b-0">
+    <fieldset className="card-body space-y-4">
       <legend className="sr-only">{title}</legend>
       <div aria-hidden>
         <h2 className="section-title">{title}</h2>

@@ -1,6 +1,7 @@
 import "server-only";
 
 import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { cache } from "react";
 
 import { db } from "@/db";
 import {
@@ -77,6 +78,20 @@ export async function listTrips(userId: string) {
 }
 
 export type TripListItem = Awaited<ReturnType<typeof listTrips>>[number];
+
+/**
+ * The trips shown in the side rail: names and status only, in the same order as the trips
+ * page. Memoized per request, because the rail and the phone menu both render it.
+ */
+export const listTripLinks = cache(async (userId: string) =>
+  db
+    .select({ id: trips.id, title: trips.title, destination: trips.destination, status: trips.status })
+    .from(trips)
+    .where(eq(trips.userId, userId))
+    .orderBy(desc(trips.startDate)),
+);
+
+export type TripLink = Awaited<ReturnType<typeof listTripLinks>>[number];
 
 export async function getOwnedTrip(tripId: string, userId: string): Promise<TripRow | null> {
   if (!isUuid(tripId)) return null;

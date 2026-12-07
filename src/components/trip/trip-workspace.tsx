@@ -212,7 +212,7 @@ export function TripWorkspace({
           }}
         />
 
-        <div role="tablist" aria-label="Days" className="segmented">
+        <div id="itinerary" role="tablist" aria-label="Days" className="segmented">
           {snapshot.days.map((d) => (
             <button
               key={d.dayNumber}
@@ -304,14 +304,16 @@ export function TripWorkspace({
       </section>
 
       <aside className="flex flex-col gap-4 lg:sticky lg:top-8 lg:h-[calc(100dvh-4rem)]">
-        <DayMap
-          points={points}
-          routes={routes}
-          center={center}
-          focusId={focusId}
-          onSelect={setFocusId}
-          className="h-72 shrink-0 lg:h-[42%]"
-        />
+        <div id="trip-map" className="h-72 shrink-0 lg:h-[42%]">
+          <DayMap
+            points={points}
+            routes={routes}
+            center={center}
+            focusId={focusId}
+            onSelect={setFocusId}
+            className="size-full"
+          />
+        </div>
         <ChatPanel
           tripId={trip.id}
           messages={messages}

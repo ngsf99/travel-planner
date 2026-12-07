@@ -165,7 +165,7 @@ export function BudgetCard({
   if (!currency) {
     const error = statuses.find((s) => s && s !== "loading");
     return (
-      <section className="card flex items-center gap-3.5 px-4 py-3.5 sm:px-5" aria-live="polite">
+      <section id="trip-costs" className="card flex items-center gap-3.5 px-4 py-3.5 sm:px-5" aria-live="polite">
         <Tile>{loading ? <LoaderCircle className="size-5 animate-spin" aria-hidden /> : <Wallet className="size-5" aria-hidden />}</Tile>
         <p className="min-w-0 flex-1 text-fg-muted">
           {loading
@@ -185,7 +185,7 @@ export function BudgetCard({
   const overLimits = (spending?.limits ?? []).filter((c) => c.estimate.level !== "ok" || c.spent.level === "over");
 
   return (
-    <section className="card overflow-hidden" aria-label="Estimated budget">
+    <section id="trip-costs" className="card overflow-hidden" aria-label="Estimated budget">
       <div className="flex items-center gap-3.5 px-4 py-3.5 sm:px-5">
         <Tile>{loading ? <LoaderCircle className="size-5 animate-spin" aria-hidden /> : <Wallet className="size-5" aria-hidden />}</Tile>
         <div className="min-w-0 flex-1">
@@ -208,13 +208,13 @@ export function BudgetCard({
         {verdict && <span className={`badge shrink-0 ${verdict.tone}`}>{verdict.label}</span>}
       </div>
       {overLimits.length > 0 && (
-        <p className="flex items-center gap-1.5 border-t bg-danger-soft/50 px-4 py-2 text-xs text-danger sm:px-5">
+        <p className="flex items-center gap-1.5 bg-danger-soft px-4 py-2 text-xs text-danger sm:px-5">
           <TriangleAlert className="size-3.5 shrink-0" aria-hidden />
           {overLimits.map((check) => limitSentence(check, currency)).join(" · ")}
         </p>
       )}
       {savings !== null && (
-        <p className="flex items-center gap-2 border-t bg-success-soft/50 px-4 py-2 text-xs sm:px-5">
+        <p className="flex items-center gap-2 bg-success-soft px-4 py-2 text-xs sm:px-5">
           <span className="min-w-0 flex-1">
             {Math.abs(savings) < 1
               ? "Make it cheaper: no change to the estimate yet."
@@ -228,7 +228,7 @@ export function BudgetCard({
         </p>
       )}
 
-      <details className="group border-t">
+      <details className="group">
         <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 transition-colors hover:bg-surface-muted/60 sm:px-5 [&::-webkit-details-marker]:hidden">
           <span className="min-w-0 flex-1">
             <span className="font-semibold">Budget details</span>
@@ -437,7 +437,7 @@ function Breakdown({
   return (
     <div>
       <h3 className="stat-label">What&apos;s in it</h3>
-      <ul className="mt-2 divide-y rounded-lg border">
+      <ul className="list-panels mt-2">
         <Row icon={Ticket} label="Stops in your plan" amount={formatMoneyRange(budget.stops, currency)}>
           <p className="text-xs text-fg-muted tabular-nums">
             {[
@@ -584,7 +584,7 @@ function Breakdown({
           </div>
         </Row>
 
-        <li className="flex items-baseline justify-between gap-3 bg-surface-muted/60 px-3 py-3">
+        <li className="flex items-baseline justify-between gap-3 bg-accent-soft px-3 py-3 text-accent-soft-fg">
           <span className="font-semibold">Total{travelers > 1 ? ` for ${travelers}` : ""}</span>
           <span className="text-right tabular-nums">
             <span className="font-semibold">≈ {formatMoneyRange(budget.total, currency)}</span>
@@ -904,7 +904,7 @@ function Limits({
         <p className="mt-1 text-xs text-fg-muted">Set a daily limit, or a limit for food, tickets or shopping, to get a warning when the plan or your spending goes over.</p>
       )}
       {checks.length > 0 && (
-        <ul className="mt-1 divide-y">
+        <ul className="mt-1">
           {checks.map((check) => {
             const bad = check.estimate.level !== "ok" || check.spent.level === "over";
             return (
@@ -1227,7 +1227,7 @@ function SpendingView({
       {adults.length > 1 && (
         <div>
           <h3 className="stat-label">Split</h3>
-          <ul className="mt-2 divide-y">
+          <ul className="mt-2">
             {spending.balances.map((b) => (
               <li key={b.personId} className="flex flex-wrap items-baseline justify-between gap-x-3 py-1.5 tabular-nums">
                 <span className="font-medium">{name(b.personId)}</span>
@@ -1286,7 +1286,7 @@ function SpendingView({
               <p className="text-xs font-semibold text-fg-subtle">
                 {dayNumber === null ? "Before the trip" : `Day ${dayNumber}${days.get(dayNumber) ? "" : " (no longer in the plan)"}`}
               </p>
-              <ul className="divide-y">
+              <ul>
                 {spending.expenses
                   .filter((e) => e.dayNumber === dayNumber)
                   .map((e) => {
@@ -1296,7 +1296,7 @@ function SpendingView({
                         <button
                           type="button"
                           onClick={() => onEdit(e)}
-                          className="flex w-full items-baseline justify-between gap-3 py-2 text-left hover:bg-surface-muted/60"
+                          className="list-row -mx-2 flex w-[calc(100%+1rem)] items-baseline justify-between gap-3 px-2 py-2 text-left"
                         >
                           <span className="min-w-0">
                             <span className="font-medium">{e.label}</span>
@@ -1344,7 +1344,7 @@ function Meter({ value, max }: { value: number; max: number }) {
   const pct = max > 0 ? Math.min(100, (value / max) * 100) : 100;
   return (
     <div className="mt-1 h-1.5 rounded-full bg-surface-muted">
-      <div className={`h-full rounded-full ${value > max ? "bg-danger" : "bg-accent"}`} style={{ width: `${pct}%` }} />
+      <div className={`h-full rounded-full ${value > max ? "bg-danger" : "grad-fresh"}`} style={{ width: `${pct}%` }} />
     </div>
   );
 }
@@ -1418,7 +1418,7 @@ function Group({ title, tone, children }: { title: string; tone?: string; childr
   return (
     <div>
       <h3 className={`stat-label ${tone ?? ""}`}>{title}</h3>
-      <ul className="mt-1 divide-y">{children}</ul>
+      <ul className="mt-1">{children}</ul>
     </div>
   );
 }
@@ -1698,7 +1698,7 @@ function BudgetBar({
   return (
     <div>
       <div className="relative h-2.5 rounded-full bg-surface-muted">
-        <div className="absolute inset-y-0 left-0 rounded-full bg-accent/50" style={{ width: pct(total.min) }} />
+        <div className="absolute inset-y-0 left-0 rounded-full grad-fresh" style={{ width: pct(total.min) }} />
         <div
           className={`absolute inset-y-0 rounded-full ${verdict.bar}`}
           style={{ left: pct(total.min), width: `calc(${pct(total.max)} - ${pct(total.min)})` }}

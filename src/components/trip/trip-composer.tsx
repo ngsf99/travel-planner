@@ -69,7 +69,7 @@ export function TripComposer() {
         {turns.map((turn, i) =>
           turn.role === "user" ? (
             <li key={i} className="flex justify-end">
-              <p className="max-w-[85%] rounded-2xl rounded-tr-md bg-accent px-4 py-2.5 text-accent-fg">{turn.content}</p>
+              <p className="max-w-[85%] rounded-2xl rounded-tr-md grad-cool px-4 py-2.5">{turn.content}</p>
             </li>
           ) : (
             <AssistantBubble key={i}>{turn.content}</AssistantBubble>
@@ -168,7 +168,7 @@ function AssistantBubble({ children }: { children: React.ReactNode }) {
   return (
     <li className="flex items-start gap-3">
       <LogoMark className="size-9 rounded-full" />
-      <div className="max-w-[85%] rounded-2xl rounded-tl-md border bg-surface px-4 py-2.5 shadow-xs">{children}</div>
+      <div className="max-w-[85%] rounded-2xl rounded-tl-md bg-surface px-4 py-2.5 shadow-xs">{children}</div>
     </li>
   );
 }

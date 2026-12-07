@@ -1,11 +1,15 @@
 /*
  * Design tokens. One source of truth for type, colour, radius, shadow and layout.
  *
- * Look: soft and friendly. Plum ink instead of black, a lavender accent used as a fill
- * (with dark text on it), lavender-tinted hairlines, generous radii, pill controls.
+ * Look: "Charcoal Aurora". A neutral ground (charcoal in dark, pale grey in light), cards
+ * with no outline (a fill and a 1px-soft shadow set them apart), and colour kept for three
+ * pastel gradients: lavender to sky (the accent), pink to peach (warm panels) and mint to
+ * violet (progress). Text on a gradient is always dark. Tonal fills instead of hairlines,
+ * pill buttons and a console-style side rail with small group labels.
  *
- * Colours are semantic and live as CSS variables, so light and dark themes swap in one
- * place (:root below) and components never need `dark:` classes. Tailwind's default
+ * Colours are semantic and live as CSS variables. The theme is the `data-theme` attribute on
+ * <html> ("light" or "dark"), set before first paint by the inline script in the root layout
+ * (see src/lib/theme.ts), so components never need `dark:` classes. Tailwind's default
  * palette is reset on purpose: only these tokens exist.
  */
 
@@ -14,14 +18,14 @@
   --color-white: #fff;
   --color-black: #000;
 
-  /* Type scale: 15px reading base, bold tight headings. */
+  /* Type scale: 14px UI base, bold tight headings. */
   --text-*: initial;
   --text-xs: 0.75rem;
   --text-xs--line-height: 1rem;
   --text-sm: 0.8125rem;
   --text-sm--line-height: 1.125rem;
-  --text-base: 0.9375rem;
-  --text-base--line-height: 1.375rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.25rem;
   --text-md: 1rem;
   --text-md--line-height: 1.5rem;
   --text-lg: 1.125rem;
@@ -46,7 +50,7 @@
   /* Radius: everything soft. Buttons, chips and badges are pills (set in components.css). */
   --radius-xs: 0.375rem; /* 6px  tiny badges, thumbnails */
   --radius-sm: 0.625rem; /* 10px small controls */
-  --radius-md: 0.75rem; /* 12px inputs */
+  --radius-md: 0.75rem; /* 12px inputs, nav rows */
   --radius-lg: 1rem; /* 16px inner panels, tabs */
   --radius-xl: 1.25rem; /* 20px cards */
   --radius-2xl: 1.75rem; /* 28px composer, hero panels */
@@ -65,6 +69,7 @@
   --font-sans: var(--font-figtree), ui-sans-serif, system-ui, sans-serif;
 
   --color-canvas: var(--canvas);
+  --color-rail: var(--rail);
   --color-surface: var(--surface);
   --color-surface-muted: var(--surface-muted);
   --color-border: var(--border);
@@ -74,7 +79,8 @@
   --color-fg-muted: var(--fg-muted);
   --color-fg-subtle: var(--fg-subtle);
 
-  /* accent = the lavender fill; accent-fg = text on it; accent-strong = accent-coloured text/icons. */
+  /* accent = the solid lavender (use `grad-cool` for the gradient); accent-fg = text on either;
+     accent-strong = accent-coloured text/icons. */
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
   --color-accent-fg: var(--accent-fg);
@@ -113,57 +119,74 @@
 
 /* Light theme (default). */
 :root {
-  --canvas: oklch(0.987 0.005 300);
-  --surface: oklch(1 0 0);
-  --surface-muted: oklch(0.962 0.008 300);
-  --border: oklch(0.918 0.022 298);
-  --border-strong: oklch(0.86 0.035 298);
+  color-scheme: light;
 
-  --fg: oklch(0.25 0.05 318);
-  --fg-muted: oklch(0.46 0.035 315);
-  --fg-subtle: oklch(0.57 0.025 310);
+  /* Ground, rail and cards: three neutral tones, so nothing needs an outline. */
+  --canvas: #f2f2f4;
+  --rail: #e9e9ec;
+  --surface: #ffffff;
+  --surface-muted: #ededf0;
+  /* Hairlines are barely there: only for rows of figures and focus outlines. */
+  --border: rgb(20 20 30 / 0.07);
+  --border-strong: rgb(20 20 30 / 0.16);
 
-  --accent: oklch(0.83 0.095 298);
-  --accent-hover: oklch(0.79 0.115 298);
-  --accent-fg: oklch(0.25 0.05 318);
-  --accent-strong: oklch(0.5 0.17 296); /* ≥4.5:1 on white for links */
-  --accent-soft: oklch(0.955 0.03 298);
-  --accent-soft-fg: oklch(0.42 0.13 298);
-  --ring: oklch(0.62 0.16 296);
+  /* Controls (inputs, chips, tabs, secondary buttons) are white on the ground and
+     tinted inside a card. Containers set these two in base.css. */
+  --control: var(--surface);
+  --control-shadow: var(--shadow-xs);
 
-  /* Hero panels fade from lavender to the page background. */
-  --hero-from: oklch(0.925 0.045 298);
+  --fg: #1f1f1f;
+  --fg-muted: #595959;
+  --fg-subtle: #666666; /* ≥4.5:1 on the ground */
+
+  /* The three gradients. They are the same in both themes; text on them is --on-grad. */
+  --grad-cool: linear-gradient(90deg, #a898f8, #75c4ef);
+  --grad-warm: linear-gradient(100deg, #c68fce, #d8a8bd 55%, #e4b5ae);
+  --grad-fresh: linear-gradient(90deg, #b7e8c8, #75c4ef 50%, #b28df3);
+  --on-grad: #17171c;
+  --on-grad-muted: #3d3540;
+
+  --accent: #a898f8;
+  --accent-hover: #9685f5;
+  --accent-fg: var(--on-grad);
+  --accent-strong: #5546d1; /* ≥4.5:1 on the ground for links */
+  --accent-soft: #e7e4fb;
+  --accent-soft-fg: #4a3cc0;
+  --ring: #6a5ae0;
+
+  /* Hero panels fade from a soft lavender to the page background. */
+  --hero-from: #dedafa;
   --hero-to: var(--canvas);
 
-  --success: oklch(0.5 0.12 155);
-  --success-soft: oklch(0.955 0.04 155);
-  --warning: oklch(0.52 0.12 65);
-  --warning-soft: oklch(0.96 0.05 85);
-  --danger: oklch(0.54 0.19 20);
-  --danger-soft: oklch(0.955 0.03 20);
+  --success: #1f7a47;
+  --success-soft: #dff3e7;
+  --warning: #7a5200;
+  --warning-soft: #fbeacb;
+  --danger: #b03226;
+  --danger-soft: #fbe3df;
 
-  --cat-sight: oklch(0.5 0.15 296);
-  --cat-sight-soft: oklch(0.955 0.03 298);
-  --cat-food: oklch(0.54 0.15 45);
-  --cat-food-soft: oklch(0.955 0.035 55);
-  --cat-activity: oklch(0.5 0.13 250);
-  --cat-activity-soft: oklch(0.955 0.025 250);
-  --cat-shopping: oklch(0.5 0.1 80);
-  --cat-shopping-soft: oklch(0.96 0.045 90);
-  --cat-nightlife: oklch(0.46 0.15 330);
-  --cat-nightlife-soft: oklch(0.95 0.03 330);
-  --cat-transport: oklch(0.5 0.08 220);
-  --cat-transport-soft: oklch(0.955 0.02 220);
-  --cat-lodging: oklch(0.48 0.07 40);
-  --cat-lodging-soft: oklch(0.955 0.02 50);
-  --cat-rest: oklch(0.5 0.12 150);
-  --cat-rest-soft: oklch(0.955 0.035 150);
+  --cat-sight: #5546d1;
+  --cat-sight-soft: #ebe8fc;
+  --cat-food: #a55a12;
+  --cat-food-soft: #fbead8;
+  --cat-activity: #17698f;
+  --cat-activity-soft: #dff0f8;
+  --cat-shopping: #7a6410;
+  --cat-shopping-soft: #f6eecb;
+  --cat-nightlife: #9b3f8f;
+  --cat-nightlife-soft: #f7e3f3;
+  --cat-transport: #4a6170;
+  --cat-transport-soft: #e6edf1;
+  --cat-lodging: #8a5a3c;
+  --cat-lodging-soft: #f5e9e1;
+  --cat-rest: #1f7a47;
+  --cat-rest-soft: #dff3e7;
 
-  --shadow-color: oklch(0.3 0.06 300 / 0.07);
-  --shadow-strong: oklch(0.35 0.1 298 / 0.18);
+  --shadow-color: rgb(20 20 30 / 0.08);
+  --shadow-strong: rgb(60 60 90 / 0.22);
 
   /* Layout */
-  --sidebar-w: 15rem;
+  --sidebar-w: 14rem;
   --topbar-h: 3.75rem;
   --content-max: 80rem;
   --content-narrow: 44rem;
@@ -182,54 +205,74 @@
   }
 }
 
-/* Dark theme: follows the OS setting. Plum-black surfaces, the same lavender accent. */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --canvas: oklch(0.17 0.018 310);
-    --surface: oklch(0.215 0.022 310);
-    --surface-muted: oklch(0.262 0.025 310);
-    --border: oklch(1 0 0 / 0.09);
-    --border-strong: oklch(1 0 0 / 0.16);
+/* Dark theme: a charcoal ground, slightly lighter cards, the same gradients. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
 
-    --fg: oklch(0.96 0.008 310);
-    --fg-muted: oklch(0.76 0.02 310);
-    --fg-subtle: oklch(0.63 0.02 310);
+  --canvas: #1f1f1f;
+  --rail: #1a1a1a;
+  --surface: #282828;
+  --surface-muted: #333333;
+  --border: rgb(255 255 255 / 0.07);
+  --border-strong: rgb(255 255 255 / 0.16);
 
-    --accent: oklch(0.8 0.1 298);
-    --accent-hover: oklch(0.85 0.09 298);
-    --accent-fg: oklch(0.22 0.045 318);
-    --accent-strong: oklch(0.82 0.11 298);
-    --accent-soft: oklch(0.32 0.06 298);
-    --accent-soft-fg: oklch(0.87 0.07 298);
-    --ring: oklch(0.8 0.1 298);
+  --fg: #f5f5f5;
+  --fg-muted: #b0b0b0;
+  --fg-subtle: #9a9a9a;
 
-    --hero-from: oklch(0.29 0.07 298);
+  --accent-hover: #b9acfa;
+  --accent-strong: #a9b6ff;
+  --accent-soft: #322f4a;
+  --accent-soft-fg: #cfc8ff;
+  --ring: #a9b6ff;
 
-    --success: oklch(0.76 0.13 155);
-    --success-soft: oklch(0.28 0.05 155);
-    --warning: oklch(0.8 0.12 80);
-    --warning-soft: oklch(0.3 0.05 75);
-    --danger: oklch(0.72 0.16 20);
-    --danger-soft: oklch(0.3 0.07 20);
+  --hero-from: #2d2a47;
 
-    --cat-sight: oklch(0.82 0.1 298);
-    --cat-sight-soft: oklch(0.31 0.06 298);
-    --cat-food: oklch(0.8 0.12 55);
-    --cat-food-soft: oklch(0.3 0.05 50);
-    --cat-activity: oklch(0.8 0.09 250);
-    --cat-activity-soft: oklch(0.3 0.045 250);
-    --cat-shopping: oklch(0.82 0.1 85);
-    --cat-shopping-soft: oklch(0.3 0.04 85);
-    --cat-nightlife: oklch(0.8 0.1 330);
-    --cat-nightlife-soft: oklch(0.3 0.05 330);
-    --cat-transport: oklch(0.8 0.07 220);
-    --cat-transport-soft: oklch(0.3 0.03 220);
-    --cat-lodging: oklch(0.8 0.06 50);
-    --cat-lodging-soft: oklch(0.3 0.025 45);
-    --cat-rest: oklch(0.8 0.11 150);
-    --cat-rest-soft: oklch(0.29 0.045 150);
+  --success: #8fdcae;
+  --success-soft: #21372b;
+  --warning: #f2c078;
+  --warning-soft: #3a3122;
+  --danger: #f5a195;
+  --danger-soft: #3f2826;
 
-    --shadow-color: oklch(0 0 0 / 0.35);
-    --shadow-strong: oklch(0 0 0 / 0.5);
-  }
+  --cat-sight: #b9adff;
+  --cat-sight-soft: #2f2c47;
+  --cat-food: #f3b27a;
+  --cat-food-soft: #3d2f22;
+  --cat-activity: #8fd0f2;
+  --cat-activity-soft: #20333d;
+  --cat-shopping: #e6cf7a;
+  --cat-shopping-soft: #37321f;
+  --cat-nightlife: #e3a6dc;
+  --cat-nightlife-soft: #3d2a3a;
+  --cat-transport: #a9c0cc;
+  --cat-transport-soft: #2a3338;
+  --cat-lodging: #e0b99f;
+  --cat-lodging-soft: #3a2f28;
+  --cat-rest: #8fdcae;
+  --cat-rest-soft: #21372b;
+
+  --shadow-color: rgb(0 0 0 / 0.3);
+  --shadow-strong: rgb(0 0 0 / 0.55);
+}
+
+/*
+ * On a gradient the surroundings are pastel in both themes, so everything inside reads from
+ * dark-on-light tokens: use `grad-warm` or `grad-cool` (components.css) on the container.
+ */
+.grad-warm,
+.grad-cool {
+  --fg: var(--on-grad);
+  --fg-muted: var(--on-grad-muted);
+  --fg-subtle: var(--on-grad-muted);
+  --surface: rgb(255 255 255 / 0.55);
+  --surface-muted: rgb(255 255 255 / 0.4);
+  --accent-soft: rgb(255 255 255 / 0.55);
+  --accent-soft-fg: var(--on-grad);
+  --accent-strong: var(--on-grad);
+  --success: #17603a;
+  --warning: #6b4600;
+  --danger: #8f2219;
+  --control: rgb(255 255 255 / 0.55);
+  --control-shadow: none;
 }

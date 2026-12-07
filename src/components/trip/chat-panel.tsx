@@ -126,7 +126,7 @@ export function ChatPanel({ tripId, messages, className = "", sendRef }: Props) 
 
         {messages.map((m) =>
           m.role === "user" ? (
-            <p key={m.id} className="ml-10 rounded-2xl rounded-br-md bg-accent px-3.5 py-2.5 text-accent-fg">
+            <p key={m.id} className="ml-10 rounded-2xl rounded-br-md grad-cool px-3.5 py-2.5">
               {m.content}
             </p>
           ) : (
@@ -155,7 +155,7 @@ export function ChatPanel({ tripId, messages, className = "", sendRef }: Props) 
 
         {pending && (
           <>
-            <p className="ml-10 rounded-2xl rounded-br-md bg-accent px-3.5 py-2.5 text-accent-fg">{pending.text}</p>
+            <p className="ml-10 rounded-2xl rounded-br-md grad-cool px-3.5 py-2.5">{pending.text}</p>
             <p className="mr-10 flex items-center gap-2 px-1 text-fg-muted" aria-live="polite">
               <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
               {pending.status}
@@ -171,7 +171,7 @@ export function ChatPanel({ tripId, messages, className = "", sendRef }: Props) 
       )}
 
       <form
-        className="composer m-3 mt-1 flex items-end gap-2 p-2 shadow-sm"
+        className="composer m-3 mt-1 flex items-end gap-2 bg-surface-muted p-1.5 pl-2 shadow-none"
         onSubmit={(e) => {
           e.preventDefault();
           void send(input);

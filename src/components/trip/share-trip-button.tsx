@@ -147,8 +147,6 @@ function ShareDialog({
         )}
       </section>
 
-      <div className="divider" />
-
       <section aria-labelledby="share-calendar-title" className="space-y-2.5">
         <h3 id="share-calendar-title" className="flex items-center gap-2 font-semibold">
           <CalendarPlus className="size-4 text-accent-strong" aria-hidden />

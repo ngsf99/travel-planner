@@ -5,27 +5,49 @@ import { Suspense } from "react";
 
 import { signOut } from "@/lib/auth/actions";
 import { getSession } from "@/lib/auth/session";
+import { listTripLinks } from "@/lib/trips/queries";
 
 import { Logo } from "./logo";
 import { SidebarNav } from "./sidebar-nav";
+import { ThemeToggle } from "./theme-toggle";
 
-/** Desktop sidebar. Static shell; only the user block reads the session (inside Suspense). */
+/**
+ * Desktop side rail: a slightly deeper tone than the page, no dividing line. Static shell;
+ * the trip list and the user block read the session, so each sits inside Suspense.
+ */
 export function AppSidebar() {
   return (
-    <aside className="sticky top-0 hidden h-dvh flex-col border-r bg-canvas lg:flex print:hidden">
-      <div className="flex h-(--topbar-h) items-center px-5">
+    <aside className="sticky top-0 hidden h-dvh flex-col bg-rail lg:flex print:hidden">
+      <div className="flex h-(--topbar-h) shrink-0 items-center px-4">
         <Logo href="/trips" />
       </div>
-      <div className="flex-1 overflow-y-auto px-3 py-3">
-        <SidebarNav />
+      <div className="flex-1 overflow-y-auto px-2 pt-1 pb-3">
+        <RailNav />
       </div>
-      <div className="p-3">
-        <Suspense fallback={<div className="skeleton h-14 rounded-2xl" />}>
+      <div className="flex flex-col gap-2 p-2">
+        <ThemeToggle variant="row" />
+        <Suspense fallback={<div className="skeleton h-12" />}>
           <SidebarUser />
         </Suspense>
       </div>
     </aside>
   );
+}
+
+/** The navigation with the traveler's trips in it. Shared by the rail and the phone menu. */
+export function RailNav() {
+  return (
+    <Suspense fallback={<SidebarNav trips={[]} />}>
+      <NavWithTrips />
+    </Suspense>
+  );
+}
+
+async function NavWithTrips() {
+  // Pages do the real gate (requireUser); signed out, the rail simply has no trips.
+  const session = await getSession();
+  const trips = session ? await listTripLinks(session.user.id) : [];
+  return <SidebarNav trips={trips} />;
 }
 
 async function SidebarUser() {
@@ -39,16 +61,16 @@ async function SidebarUser() {
     .toUpperCase();
 
   return (
-    <div className="flex items-center gap-2.5 rounded-2xl border bg-surface p-2.5 shadow-xs">
+    <div className="flex items-center gap-2 rounded-md bg-surface p-1.5 pl-2 shadow-xs">
       {user?.image ? (
-        <img src={user.image} alt="" referrerPolicy="no-referrer" className="size-8 rounded-full bg-surface-muted" />
+        <img src={user.image} alt="" referrerPolicy="no-referrer" className="size-7 rounded-full bg-surface-muted" />
       ) : (
-        <span className="flex size-8 items-center justify-center rounded-full bg-accent-soft text-xs font-semibold text-accent-soft-fg">
+        <span className="flex size-7 items-center justify-center rounded-full bg-accent-soft text-xs font-semibold text-accent-soft-fg">
           {initials}
         </span>
       )}
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-semibold">{user?.name ?? "Signed out"}</p>
+        <p className="truncate text-sm leading-4 font-semibold">{user?.name ?? "Signed out"}</p>
         <p className="truncate text-xs text-fg-subtle">{user?.email}</p>
       </div>
       <form action={signOut}>

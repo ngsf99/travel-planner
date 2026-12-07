@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Fragment, Suspense } from "react";
 
 import { Logo } from "@/components/layout/logo";
+import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { CalendarSubscribe } from "@/components/share/calendar-subscribe";
 import { CATEGORY } from "@/components/trip/category";
 import { formatDay, formatRange, normalizeTime, tripLength } from "@/lib/dates";
@@ -21,10 +22,13 @@ export const metadata: Metadata = {
 export default function SharedTripPage({ params }: PageProps<"/share/[token]">) {
   return (
     <>
-      <header className="sticky top-0 z-30 border-b bg-canvas/80 backdrop-blur">
+      <header className="sticky top-0 z-30 bg-canvas/85 backdrop-blur">
         <div className="container-narrow flex h-(--topbar-h) items-center justify-between">
           <Logo />
-          <span className="badge">Read-only</span>
+          <div className="flex items-center gap-2">
+            <span className="badge bg-surface shadow-xs">Read-only</span>
+            <ThemeToggle />
+          </div>
         </div>
       </header>
       <main className="container-narrow pt-6 pb-20">
@@ -77,10 +81,10 @@ async function SharedTrip({ params }: { params: PageProps<"/share/[token]">["par
         ))}
       </nav>
 
-      <div className="mt-6 space-y-5">
+      <div className="mt-6 space-y-8">
         {snapshot.days.map((day) => (
-          <section key={day.dayNumber} id={`day-${day.dayNumber}`} className="card scroll-mt-20 overflow-hidden">
-            <header className="border-b px-4 py-3.5 sm:px-5">
+          <section key={day.dayNumber} id={`day-${day.dayNumber}`} className="scroll-mt-20 space-y-3">
+            <header className="px-1">
               <p className="text-xs font-medium text-fg-subtle">
                 Day {day.dayNumber} · {formatDay(day.date)}
               </p>
@@ -88,9 +92,9 @@ async function SharedTrip({ params }: { params: PageProps<"/share/[token]">["par
               {day.summary && <p className="mt-1 text-sm text-fg-muted">{day.summary}</p>}
             </header>
             {day.activities.length === 0 ? (
-              <p className="px-4 py-4 text-sm text-fg-muted sm:px-5">Nothing planned.</p>
+              <p className="card px-4 py-4 text-sm text-fg-muted sm:px-5">Nothing planned.</p>
             ) : (
-              <ol className="divide-y">
+              <ol className="space-y-2">
                 {day.activities.map((activity, i) => {
                   const place = activity.placeId ? places[activity.placeId] : undefined;
                   const prev = day.activities[i - 1];
@@ -118,7 +122,7 @@ function Stop({ activity, place }: { activity: SnapshotActivity; place?: PlaceIn
   const start = normalizeTime(activity.startTime);
   const end = normalizeTime(activity.endTime);
   return (
-    <li className="grid grid-cols-[3.25rem_minmax(0,1fr)] gap-x-3 px-4 py-3.5 sm:px-5">
+    <li className="card grid grid-cols-[3.25rem_minmax(0,1fr)] gap-x-3 px-4 py-3.5 sm:px-5">
       <div className="text-sm tabular-nums">
         {start ? (
           <>
@@ -191,7 +195,7 @@ function TravelLine({ leg, from, to }: { leg: TravelLeg; from?: PlaceInfo; to?: 
         })}`
       : null;
   return (
-    <li className="grid grid-cols-[3.25rem_minmax(0,1fr)] gap-x-3 bg-surface-muted/50 px-4 py-2 text-xs text-fg-muted sm:px-5">
+    <li className="grid grid-cols-[3.25rem_minmax(0,1fr)] gap-x-3 px-4 py-0.5 text-xs text-fg-muted sm:px-5">
       <span aria-hidden />
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="sr-only">Getting here: </span>

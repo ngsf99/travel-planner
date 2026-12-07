@@ -42,9 +42,9 @@ export function BookAheadCard({ tripId, rows, status, bookings, context }: Props
   const next = todo[0];
 
   return (
-    <section className="card overflow-hidden" aria-label="Book ahead">
+    <section id="book-ahead" className="card overflow-hidden" aria-label="Book ahead">
       <details className="group">
-        <summary className="flex cursor-pointer list-none items-center gap-3.5 px-4 py-3.5 transition-colors hover:bg-surface-muted/60 sm:px-5 [&::-webkit-details-marker]:hidden">
+        <summary className="flex cursor-pointer list-none items-center gap-3.5 px-4 py-3.5 transition-colors hover:bg-fg/4 sm:px-5 [&::-webkit-details-marker]:hidden">
           <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent-strong">
             {status === "loading" && rows.length === 0 ? (
               <LoaderCircle className="size-5 animate-spin" aria-hidden />
@@ -68,9 +68,9 @@ export function BookAheadCard({ tripId, rows, status, bookings, context }: Props
           <ChevronDown className="size-4 shrink-0 text-fg-subtle transition-transform group-open:rotate-180" aria-hidden />
         </summary>
 
-        <div className="border-t px-4 pb-4 sm:px-5">
+        <div className="px-4 pb-4 sm:px-5">
           {todo.length > 0 && (
-            <ul className="divide-y">
+            <ul className="list-panels">
               {todo.map((row) => (
                 <Row key={row.key} tripId={tripId} row={row} booking={bookings[row.key]} context={context} />
               ))}
@@ -79,7 +79,7 @@ export function BookAheadCard({ tripId, rows, status, bookings, context }: Props
           {done.length > 0 && (
             <details className="mt-3">
               <summary className="link-muted cursor-pointer text-sm">Booked or skipped ({done.length})</summary>
-              <ul className="mt-1 divide-y">
+              <ul className="list-panels mt-2">
                 {done.map((row) => (
                   <Row key={row.key} tripId={tripId} row={row} booking={bookings[row.key]} context={context} />
                 ))}
@@ -123,7 +123,7 @@ function Row({
   }
 
   return (
-    <li className={`py-3 ${row.dismissed ? "opacity-70" : ""}`}>
+    <li className={`px-3.5 py-3 ${row.dismissed ? "opacity-70" : ""}`}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="font-medium">{row.title}</span>
         <span className={`badge h-5 text-[0.6875rem] ${need.tone}`}>{need.label}</span>
@@ -155,7 +155,7 @@ function Row({
       )}
 
       {bookingOpen ? (
-        <div className="panel-muted mt-2 px-3 py-3">
+        <div className="mt-2 rounded-lg bg-surface px-3 py-3">
           <BookingForm
             tripId={tripId}
             itemKey={row.key}

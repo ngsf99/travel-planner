@@ -28,7 +28,7 @@ export default function TripsPage() {
       >
         <LogoMark className="size-9 rounded-full" />
         <span className="min-w-0 flex-1 truncate text-md text-fg-subtle">Where to next? Describe a trip…</span>
-        <span className="btn btn-primary group-hover:bg-accent-hover">
+        <span className="btn btn-primary group-hover:brightness-105">
           <span className="hidden sm:inline">Start planning</span>
           <ArrowRight className="size-4" aria-hidden />
         </span>
@@ -127,7 +127,7 @@ function TripCard({ trip }: { trip: TripListItem }) {
   return (
     <Link
       href={`/trips/${trip.id}`}
-      className="card group flex h-full flex-col overflow-hidden transition-[box-shadow,border-color] hover:border-border-strong hover:shadow-md"
+      className="card group flex h-full flex-col overflow-hidden transition-shadow hover:shadow-md"
     >
       <div className="relative aspect-[16/9] overflow-hidden bg-surface-muted">
         {trip.coverPhoto ? (

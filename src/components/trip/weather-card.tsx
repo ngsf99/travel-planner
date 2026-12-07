@@ -78,9 +78,12 @@ export function WeatherCard({ tripId, initial }: Props) {
 
   const { clothing } = weather;
   return (
-    <section className="card overflow-hidden" aria-label="Typical temperatures and what to wear">
+    <section
+      className="grad-warm overflow-hidden rounded-xl"
+      aria-label="Typical temperatures and what to wear"
+    >
       <div className="flex items-center gap-3.5 px-4 py-3.5 sm:px-5">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent-strong">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-surface text-accent-strong">
           <Thermometer className="size-5" aria-hidden />
         </span>
         <div className="min-w-0 flex-1">
@@ -88,7 +91,7 @@ export function WeatherCard({ tripId, initial }: Props) {
             <Temperature value={weather.avgHighC} label="avg high" />
             <Temperature value={weather.avgLowC} label="avg low" />
           </p>
-          <p className="mt-0.5 text-xs text-fg-subtle">
+          <p className="mt-0.5 text-xs text-fg-muted">
             Typical for {formatDayMonthRange(weather.windowStart, weather.windowEnd)}, averaged over the last{" "}
             {weather.years} years ·{" "}
             <a href="https://open-meteo.com/" target="_blank" rel="noreferrer" className="link-muted underline">
@@ -98,15 +101,15 @@ export function WeatherCard({ tripId, initial }: Props) {
         </div>
       </div>
 
-      <details className="group border-t">
-        <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 transition-colors hover:bg-surface-muted/60 sm:px-5 [&::-webkit-details-marker]:hidden">
+      <details className="group">
+        <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 transition-colors hover:bg-fg/5 sm:px-5 [&::-webkit-details-marker]:hidden">
           <Shirt className="size-4 shrink-0 text-fg-muted" aria-hidden />
           <span className="min-w-0 flex-1">
             <span className="font-semibold">What to wear</span>
             {clothing.summary && <span className="text-fg-muted"> · {clothing.summary}</span>}
           </span>
           <ChevronDown
-            className="size-4 shrink-0 text-fg-subtle transition-transform group-open:rotate-180"
+            className="size-4 shrink-0 text-fg-muted transition-transform group-open:rotate-180"
             aria-hidden
           />
         </summary>
@@ -120,7 +123,7 @@ export function WeatherCard({ tripId, initial }: Props) {
             ))}
           </ul>
           {clothing.tips.length > 0 && (
-            <ul className="space-y-1.5 border-t pt-3">
+            <ul className="space-y-1.5 rounded-lg bg-surface px-3 py-2.5">
               {clothing.tips.map((tip) => (
                 <li key={tip} className="flex gap-2 text-sm text-fg-muted">
                   <Lightbulb className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden />

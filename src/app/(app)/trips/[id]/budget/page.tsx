@@ -143,7 +143,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   return (
     <section className="break-inside-avoid">
       <h2 className="section-title text-md">{title}</h2>
-      <div className="mt-2 divide-y border-y">{children}</div>
+      <div className="mt-2">{children}</div>
     </section>
   );
 }

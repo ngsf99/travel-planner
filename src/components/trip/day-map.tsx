@@ -4,6 +4,7 @@ import { AdvancedMarker, APIProvider, Map as GoogleMap, Polyline, useMap } from 
 import { MapPin } from "lucide-react";
 import { useEffect } from "react";
 
+import { useTheme } from "@/components/layout/theme-toggle";
 import type { TravelMode } from "@/lib/trips/types";
 
 const MAPS_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_KEY;
@@ -15,7 +16,7 @@ export type MapPoint = { id: string; number: number; title: string; lat: number;
 export type MapRoute = { id: string; polyline: string; mode: TravelMode };
 
 // Route lines need a real colour value (not a CSS variable). Close to --accent-strong in both themes.
-const ROUTE_COLOR = "#6b4fc8";
+const ROUTE_COLOR = "#7a6af0";
 const DOT: google.maps.IconSequence[] = [
   { icon: { path: "M 0,-1 0,1", strokeOpacity: 0.9, strokeColor: ROUTE_COLOR, scale: 3 }, offset: "0", repeat: "10px" },
 ];
@@ -30,16 +31,21 @@ type Props = {
 };
 
 export function DayMap({ points, routes = [], center, focusId, onSelect, className = "" }: Props) {
+  const theme = useTheme();
   if (!MAPS_KEY) {
     return (
       <div
-        className={`panel-muted flex flex-col items-center justify-center gap-2 border border-dashed p-6 text-center text-sm text-fg-muted ${className}`}
+        className={`panel-muted flex flex-col items-center justify-center gap-2 rounded-xl p-6 text-center text-sm text-fg-muted ${className}`}
       >
         <MapPin className="size-5 text-fg-subtle" aria-hidden />
         Add NEXT_PUBLIC_GOOGLE_MAPS_KEY to .env.local to see the map.
       </div>
     );
   }
+
+  // Google Maps takes its colour scheme once, when the map is made: wait for the theme, and
+  // make a new map when it changes.
+  if (!theme) return <div className={`card ${className}`} />;
 
   const initial = center ?? points[0] ?? { lat: 20, lng: 0 };
 
@@ -48,7 +54,8 @@ export function DayMap({ points, routes = [], center, focusId, onSelect, classNa
       <APIProvider apiKey={MAPS_KEY}>
         <GoogleMap
           mapId={MAP_ID}
-          colorScheme="FOLLOW_SYSTEM"
+          key={theme}
+          colorScheme={theme === "dark" ? "DARK" : "LIGHT"}
           defaultCenter={initial}
           defaultZoom={center || points.length ? 13 : 2}
           gestureHandling="cooperative"

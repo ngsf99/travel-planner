@@ -112,8 +112,8 @@ export function DayTimeline({
   const byId = new Map(day.activities.map((a) => [a.id, a]));
   const clashes = day.activities.filter((a) => hours.issues[a.id]).length;
   return (
-    <div className="card overflow-hidden">
-      <div className="flex items-start justify-between gap-3 border-b px-4 py-3.5 sm:px-5">
+    <div className="space-y-3">
+      <div className="flex items-start justify-between gap-3 px-1 pt-1">
         <div className="min-w-0">
           <h2 className="text-lg">{day.title}</h2>
           {day.summary && <p className="mt-0.5 text-fg-muted">{day.summary}</p>}
@@ -127,7 +127,7 @@ export function DayTimeline({
           {hours.status && hours.status !== "loading" && <p className="mt-1.5 text-xs text-warning">{hours.status}</p>}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
-          <span className="badge tabular-nums">
+          <span className="badge bg-surface shadow-xs tabular-nums">
             {count} stop{count === 1 ? "" : "s"}
           </span>
           {clashes > 0 && (
@@ -163,9 +163,9 @@ export function DayTimeline({
       </div>
 
       {count === 0 ? (
-        <p className="px-5 py-12 text-center text-fg-muted">Nothing planned for this day yet. Ask in the chat to add something.</p>
+        <p className="card px-5 py-12 text-center text-fg-muted">Nothing planned for this day yet. Ask in the chat to add something.</p>
       ) : (
-        <ol className="divide-y">
+        <ol className="space-y-2">
           {day.activities.map((activity) => {
             const leg = travel[activity.id];
             const from = leg ? byId.get(leg.fromActivityId) : undefined;
@@ -223,8 +223,8 @@ const VEHICLES: Record<TransitVehicle, typeof Car> = {
 };
 
 /**
- * Slim row between two stops: how long it takes to get there and a warning if the gap is too
- * short. Public transport also shows its steps like Google Maps (walk › 14 › U2 › walk), and
+ * Plain line between two stop cards: how long it takes to get there and a warning if the gap is
+ * too short. Public transport also shows its steps like Google Maps (walk › 14 › U2 › walk), and
  * expands to each line, direction, stops and minutes.
  */
 function TravelRow({
@@ -281,7 +281,7 @@ function TravelRow({
   );
 
   return (
-    <li className="grid grid-cols-[3rem_minmax(0,1fr)] gap-x-3 bg-surface-muted/50 px-4 py-2 text-xs sm:grid-cols-[3.25rem_minmax(0,1fr)_auto] sm:px-5">
+    <li className="grid grid-cols-[3rem_minmax(0,1fr)] gap-x-3 px-4 py-0.5 text-xs sm:grid-cols-[3.25rem_minmax(0,1fr)] sm:px-5">
       <span aria-hidden />
       {steps ? (
         <details className="group min-w-0">
@@ -291,7 +291,7 @@ function TravelRow({
           </summary>
           <RideList steps={steps} />
           {transit?.estimated && (
-            <p className="mt-2.5 flex gap-1.5 rounded-md bg-surface px-2.5 py-2 text-fg-muted">
+            <p className="mt-2 flex gap-1.5 rounded-md bg-surface px-3 py-2 text-fg-muted shadow-xs">
               <Info className="mt-px size-3.5 shrink-0 text-accent-strong" aria-hidden />
               <span>
                 Estimated route. Google&apos;s routing service doesn&apos;t provide train and bus routes in Japan, so
@@ -357,7 +357,7 @@ function StepStrip({ steps }: { steps: TransitStep[] }) {
 
 function RideList({ steps }: { steps: TransitStep[] }) {
   return (
-    <ol className="mt-2.5 space-y-2 border-l-2 border-border-strong pl-3">
+    <ol className="mt-2.5 space-y-2 rounded-md bg-surface px-3 py-2.5 shadow-xs">
       {steps.map((step, i) =>
         step.kind === "walk" ? (
           <li key={i} className="flex items-center gap-1.5 text-fg-subtle tabular-nums">
@@ -393,7 +393,7 @@ function VehicleIcon({ vehicle }: { vehicle: TransitVehicle }) {
 function LineChip({ step }: { step: Extract<TransitStep, { kind: "ride" }> }) {
   return (
     <span
-      className={`rounded-xs px-1.5 py-px text-[0.6875rem] leading-4 font-bold ${step.color ? "" : "border bg-surface text-fg"}`}
+      className={`rounded-xs px-1.5 py-px text-[0.6875rem] leading-4 font-bold ${step.color ? "" : "bg-fg text-surface"}`}
       style={step.color ? { backgroundColor: step.color, color: step.textColor ?? "#ffffff" } : undefined}
     >
       {step.line}
@@ -478,11 +478,11 @@ function ActivityRow({
     <li
       ref={ref}
       onClick={onFocus}
-      className={`relative grid cursor-pointer grid-cols-[3rem_minmax(0,1fr)] gap-x-3 px-4 py-4 transition-colors sm:grid-cols-[3.25rem_minmax(0,1fr)_auto] sm:px-5 ${
-        focused ? "bg-accent-soft/60" : "hover:bg-surface-muted/60"
+      aria-current={focused ? "true" : undefined}
+      className={`card grid cursor-pointer grid-cols-[3rem_minmax(0,1fr)] gap-x-3 px-4 py-4 transition-[background-color,box-shadow] sm:grid-cols-[3.25rem_minmax(0,1fr)_auto] sm:px-5 ${
+        focused ? "bg-accent-soft shadow-none" : "hover:shadow-md"
       }`}
     >
-      {focused && <span aria-hidden className="absolute inset-y-0 left-0 w-0.5 bg-accent" />}
 
       <div className="pt-0.5 text-xs leading-5 font-semibold tabular-nums">
         <div className="text-fg">{activity.startTime ?? ""}</div>
@@ -619,7 +619,7 @@ function ActivityRow({
           src={`/api/places/photo?name=${encodeURIComponent(place.photoName)}&w=320`}
           alt=""
           loading="lazy"
-          className="hidden size-20 shrink-0 rounded-md bg-surface-muted object-cover sm:block"
+          className="hidden size-20 shrink-0 rounded-lg bg-surface-muted object-cover sm:block"
         />
       )}
     </li>
