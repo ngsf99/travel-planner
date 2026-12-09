@@ -55,6 +55,27 @@ export type TravelerProfile = {
   notes: string;
 };
 
+/** The profile's fields, in the order the profile page asks for them, with what each one feeds. */
+export const PROFILE_FIELDS: { name: keyof TravelerProfile; label: string; why: string }[] = [
+  { name: "pace", label: "Pace", why: "how full a day is" },
+  { name: "dayStart", label: "Day starts", why: "the first stop" },
+  { name: "dayEnd", label: "Day ends", why: "the last stop" },
+  { name: "transport", label: "Transport", why: "how you get between stops" },
+  { name: "avoid", label: "Avoid", why: "what to leave out" },
+  { name: "notes", label: "Anything else", why: "your own rules" },
+  { name: "homeCurrency", label: "Home currency", why: "converted totals" },
+  { name: "homeAirport", label: "Home airport", why: "flights in budgets" },
+  { name: "passport", label: "Passport country", why: "visa and entry fees" },
+  { name: "cardFeePercent", label: "Card fee abroad", why: "card fees in budgets" },
+  { name: "dailyBudget", label: "Daily budget", why: "price level of stops" },
+  { name: "interests", label: "Interests", why: "what goes in the plan" },
+  { name: "food", label: "Food", why: "where you eat" },
+];
+
+/** How many of the profile's fields have something in them. */
+export const profileFilled = (profile: TravelerProfile) =>
+  PROFILE_FIELDS.filter((f) => String(profile[f.name]).trim()).length;
+
 export const EMPTY_PROFILE: TravelerProfile = {
   pace: "balanced",
   dayStart: "09:00",

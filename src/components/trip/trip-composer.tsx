@@ -1,36 +1,45 @@
 "use client";
 
-import { ArrowRight, Sparkles } from "lucide-react";
-import Link from "next/link";
-import { useRef, useState, useTransition } from "react";
+import { ArrowRight } from "lucide-react";
+import { useEffect, useRef, useState, useTransition } from "react";
 
 import { LogoMark } from "@/components/layout/logo";
 import { type IntakeResult, planFromPrompt } from "@/lib/trips/actions";
+import { IDEA_EVENT } from "@/lib/trips/ideas";
 
 type Turn = { role: "user" | "assistant"; content: string; quickReplies?: string[] };
 
 const GREETING =
   "Where are you headed? Tell me the place, roughly when, who's coming and what you're into, and I'll plan the rest.";
 
-const STARTERS = [
-  "A long weekend in Lisbon for food and wine",
-  "Two slow weeks in Japan next spring",
-  "Hiking and lakes in the Swiss Alps this summer",
-  "Somewhere warm with great beaches. Where should we go?",
-];
-
 /**
  * Chat-style "plan my trip" box. Each message goes to Claude with the whole conversation.
  * Claude either asks one follow-up (with quick replies) or the server creates the trip and
- * redirects to it, where planning starts.
+ * redirects to it, where planning starts. `profileNote` sits beside the send button (the page
+ * passes a server component saying what the profile gives the planner).
  */
-export function TripComposer() {
+export function TripComposer({ profileNote }: { profileNote?: React.ReactNode }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const started = turns.length > 0;
+
+  // An idea card puts its prompt here to edit; nothing is sent until the traveler does.
+  useEffect(() => {
+    function onIdea(e: Event) {
+      const prompt = (e as CustomEvent<string>).detail;
+      setInput(prompt);
+      const box = inputRef.current;
+      if (!box) return;
+      box.focus();
+      requestAnimationFrame(() => box.setSelectionRange(prompt.length, prompt.length));
+      box.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+    window.addEventListener(IDEA_EVENT, onIdea);
+    return () => window.removeEventListener(IDEA_EVENT, onIdea);
+  }, []);
 
   function submit(text: string) {
     const message = text.trim();
@@ -63,9 +72,9 @@ export function TripComposer() {
   const last = turns.at(-1);
 
   return (
-    <div className="space-y-5">
-      <ol className="space-y-4" aria-live="polite">
-        <AssistantBubble>{GREETING}</AssistantBubble>
+    <div className="space-y-5" data-started={started || undefined}>
+      <ol className="space-y-4 empty:hidden" aria-live="polite">
+        {started && <AssistantBubble>{GREETING}</AssistantBubble>}
         {turns.map((turn, i) =>
           turn.role === "user" ? (
             <li key={i} className="flex justify-end">
@@ -119,17 +128,12 @@ export function TripComposer() {
           maxLength={2000}
           autoFocus
           placeholder={
-            started
-              ? "Reply…"
-              : "Honeymoon in Lisbon for 5 days in early May. We love food, wine and sunset views…"
+            started ? "Reply…" : "Honeymoon in Lisbon for 5 days in early May. We love food, wine and sunset views…"
           }
           className="composer-input max-h-56 min-h-14 px-2 pt-1.5"
         />
         <div className="mt-2 flex items-center justify-between gap-3">
-          <Link href="/profile" className="link-muted inline-flex items-center gap-1.5 pl-2 text-xs font-semibold">
-            <Sparkles className="size-3.5" aria-hidden />
-            Uses your traveler profile
-          </Link>
+          <div className="min-w-0 pl-2">{profileNote}</div>
           <button type="submit" disabled={pending || !input.trim()} className="btn btn-primary">
             {started ? "Send" : "Start planning"}
             <ArrowRight className="size-4" aria-hidden />
@@ -141,24 +145,6 @@ export function TripComposer() {
         <p role="alert" className="rounded-xl bg-danger-soft px-4 py-2.5 text-sm text-danger">
           {error}
         </p>
-      )}
-
-      {!started && (
-        <div className="flex flex-wrap justify-center gap-2">
-          {STARTERS.map((starter) => (
-            <button
-              key={starter}
-              type="button"
-              className="chip"
-              onClick={() => {
-                setInput(starter);
-                inputRef.current?.focus();
-              }}
-            >
-              {starter}
-            </button>
-          ))}
-        </div>
       )}
     </div>
   );

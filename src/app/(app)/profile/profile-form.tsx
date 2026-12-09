@@ -5,7 +5,7 @@ import { Check, LoaderCircle } from "lucide-react";
 import { useActionState, useState } from "react";
 
 import { type ProfileFormState, saveProfile } from "@/lib/trips/actions";
-import { CURRENCIES, PACES, type TravelerProfile } from "@/lib/trips/types";
+import { CURRENCIES, PACES, PROFILE_FIELDS, type TravelerProfile } from "@/lib/trips/types";
 
 const paceCopy: Record<(typeof PACES)[number], string> = {
   relaxed: "About 3 stops a day",
@@ -14,25 +14,7 @@ const paceCopy: Record<(typeof PACES)[number], string> = {
 };
 
 /** Every profile field, in form order, with what filling it in is good for. */
-const FIELDS: { name: keyof TravelerProfile; label: string; why: string }[] = [
-  { name: "pace", label: "Pace", why: "how full a day is" },
-  { name: "dayStart", label: "Day starts", why: "the first stop" },
-  { name: "dayEnd", label: "Day ends", why: "the last stop" },
-  { name: "transport", label: "Transport", why: "how you get between stops" },
-  { name: "avoid", label: "Avoid", why: "what to leave out" },
-  { name: "notes", label: "Anything else", why: "your own rules" },
-  { name: "homeCurrency", label: "Home currency", why: "converted totals" },
-  { name: "homeAirport", label: "Home airport", why: "flights in budgets" },
-  { name: "passport", label: "Passport country", why: "visa and entry fees" },
-  {
-    name: "cardFeePercent",
-    label: "Card fee abroad",
-    why: "card fees in budgets",
-  },
-  { name: "dailyBudget", label: "Daily budget", why: "price level of stops" },
-  { name: "interests", label: "Interests", why: "what goes in the plan" },
-  { name: "food", label: "Food", why: "where you eat" },
-];
+const FIELDS = PROFILE_FIELDS;
 
 type User = { name: string; email: string; image?: string | null };
 
