@@ -193,6 +193,8 @@
 
   /* Behind a dialog. */
   --scrim: rgb(20 20 30 / 0.45);
+  /* The chevron in selects (fg-muted; a data URL can't read variables). */
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23555366' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
 
   /* Layout */
   --sidebar-w: 14rem;
@@ -221,6 +223,7 @@
 
 /* Dark theme: a charcoal ground, slightly lighter cards, the same gradients. */
 :root[data-theme="dark"] {
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23b0b0b0' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
   --grad-cool: linear-gradient(90deg, #a898f8, #75c4ef);
   --grad-fresh: linear-gradient(90deg, #b7e8c8, #75c4ef 50%, #b28df3);
   --grad-text: var(--grad-cool);
