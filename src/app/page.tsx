@@ -39,7 +39,7 @@ export default function Home() {
             </span>
             <h1 className="mx-auto mt-6 max-w-3xl text-4xl sm:text-5xl">
               Tell it about your trip.{" "}
-              <span className="bg-[linear-gradient(transparent_60%,var(--accent)_60%)] box-decoration-clone px-1">
+              <span className="grad-cool box-decoration-clone rounded-xl px-2">
                 Get a real plan.
               </span>
             </h1>
@@ -58,7 +58,7 @@ export default function Home() {
                   A slow week in Kyoto in April. We love temples, tea and tiny restaurants…
                 </span>
               </span>
-              <span className="btn btn-primary self-end group-hover:bg-accent-hover">
+              <span className="btn btn-primary self-end group-hover:brightness-105">
                 Start planning <ArrowRight className="size-4" aria-hidden />
               </span>
             </Link>
@@ -103,7 +103,7 @@ function ProductPreview() {
   ];
   return (
     <div aria-hidden className="card grid overflow-hidden rounded-2xl shadow-lg sm:grid-cols-[1.1fr_1fr]">
-      <div className="border-b sm:border-r sm:border-b-0">
+      <div>
         <div className="card-header">
           <div>
             <p className="text-xs text-fg-subtle">Day 1 · Fri</p>
@@ -111,9 +111,9 @@ function ProductPreview() {
           </div>
           <span className="badge">4 stops</span>
         </div>
-        <ul className="divide-y">
+        <ul className="list-panels px-3 pb-3">
           {rows.map((row) => (
-            <li key={row.n} className="flex items-center gap-3 px-5 py-3.5">
+            <li key={row.n} className="flex items-center gap-3 px-4 py-3">
               <span className="w-10 text-xs font-semibold text-fg-subtle tabular-nums">{row.time}</span>
               <div className="min-w-0 flex-1">
                 <p className="truncate font-semibold">{row.title}</p>

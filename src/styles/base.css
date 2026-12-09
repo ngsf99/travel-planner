@@ -2,7 +2,6 @@
 
 @layer base {
   html {
-    color-scheme: light dark;
     background: var(--canvas);
     color: var(--fg);
     -webkit-font-smoothing: antialiased;
@@ -17,11 +16,35 @@
     letter-spacing: 0.005em;
   }
 
-  /* Tailwind v4 borders default to currentColor; make hairlines the default instead. */
+  /* Tailwind v4 borders default to currentColor; make them the faint token instead. */
   *,
   ::before,
   ::after {
     border-color: var(--border);
+  }
+
+  /*
+   * Controls and tinted panels take their fill from where they sit: the card colour on the
+   * ground, the inner colour on a card, and the card colour again on a panel inside that.
+   */
+  .card,
+  .composer,
+  .bg-surface {
+    --control: var(--surface-muted);
+    --control-shadow: none;
+    --tint: var(--surface-muted);
+  }
+
+  .panel-muted,
+  .card-footer,
+  .bg-surface-muted {
+    --control: var(--surface);
+    --control-shadow: var(--shadow-xs);
+  }
+
+  /* In-page links from the side rail land below the sticky top bar. */
+  [id] {
+    scroll-margin-top: calc(var(--topbar-h) + 1rem);
   }
 
   h1,

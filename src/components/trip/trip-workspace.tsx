@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 
 import { formatDay } from "@/lib/dates";
@@ -29,8 +29,8 @@ import type {
   TripMeta,
 } from "@/lib/trips/types";
 
-import { BookAheadCard } from "./book-ahead-card";
-import { BudgetCard } from "./budget-card";
+import { BookAheadDetails, BookAheadTile } from "./book-ahead-card";
+import { BudgetDetails, BudgetTile } from "./budget-card";
 
 import { ChatPanel } from "./chat-panel";
 import { DayMap, type MapPoint, type MapRoute } from "./day-map";
@@ -38,9 +38,14 @@ import { DayTimeline } from "./day-timeline";
 import { GeneratePanel } from "./generate-panel";
 import { ExpenseForm, ExpenseSheet, type ExpenseDraft } from "./expense-form";
 import { useBackgroundFill } from "./use-background-fill";
-import { WeatherCard } from "./weather-card";
+import { useTripWeather, WeatherDetails, WeatherTile } from "./weather-card";
+
+/** The tile whose details are open under the overview. */
+type Panel = "budget" | "weather" | "book";
 
 type Props = {
+  /** The trip's title, dates and actions, rendered by the page. */
+  header: React.ReactNode;
   trip: TripMeta;
   statusMessage: string | null;
   snapshot: ItinerarySnapshot;
@@ -79,6 +84,7 @@ const STOPS_OFFLINE = "Couldn't estimate the missing prices. Check your connecti
 const EXTRAS_OFFLINE = "Couldn't estimate getting there, the stay and daily costs. Check your connection and reload.";
 
 export function TripWorkspace({
+  header,
   trip,
   statusMessage,
   snapshot,
@@ -99,6 +105,8 @@ export function TripWorkspace({
   const chatSend = useRef<((text: string) => boolean) | null>(null);
   // The estimate when "Make it cheaper" was asked, to show what it saved once the change lands.
   const [cheaper, setCheaper] = useState<{ total: Money; updatedAt: string; messages: number } | null>(null);
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [cheaperOpen, setCheaperOpen] = useState(false);
   const [selectedDay, setSelectedDay] = useState(1);
   const [focusId, setFocusId] = useState<string | null>(null);
   const travelStatus = useBackgroundFill(trip, travelMissing, fillTravelTimes, TRAVEL_OFFLINE);
@@ -111,6 +119,7 @@ export function TripWorkspace({
   const bookAheadStatus = useBackgroundFill(trip, bookAhead.pending ? 1 : 0, fillBookAheadAdvice, BOOK_AHEAD_OFFLINE);
 
   const day = snapshot.days.find((d) => d.dayNumber === selectedDay) ?? snapshot.days[0];
+  const weather = useTripWeather(trip.id, trip.weather, trip.status === "ready" && day !== undefined);
   // Once the assistant's change is saved and every price is read again, compare the estimate.
   const settled =
     cheaper !== null &&
@@ -160,59 +169,113 @@ export function TripWorkspace({
 
   if (!day || trip.status !== "ready") {
     return (
-      <GeneratePanel
-        key={`${trip.status}-${trip.updatedAt}`}
-        tripId={trip.id}
-        status={trip.status}
-        statusMessage={statusMessage}
-        updatedAt={trip.updatedAt}
-      />
+      <>
+        {header}
+        <GeneratePanel
+          key={`${trip.status}-${trip.updatedAt}`}
+          tripId={trip.id}
+          status={trip.status}
+          statusMessage={statusMessage}
+          updatedAt={trip.updatedAt}
+        />
+      </>
     );
   }
+
+  const toggle = (which: Panel) => setPanel((current) => (current === which ? null : which));
+  const bookingContext = {
+    currency: budget.currency ?? homeCurrency,
+    travelers: budget.travelers,
+    nights: budget.nights,
+    days: budget.byDay.length,
+    people,
+  };
 
   const center = trip.centerLat !== null && trip.centerLng !== null ? { lat: trip.centerLat, lng: trip.centerLng } : null;
 
   return (
-    <div className="split-view mt-6">
+    <div className="split-view">
       <section aria-label="Itinerary" className="min-w-0 space-y-4">
-        <WeatherCard tripId={trip.id} initial={trip.weather} />
-        <BudgetCard
-          tripId={trip.id}
-          budget={budget}
-          status={budgetStatus}
-          extrasStatus={extrasStatus}
-          stopsStatus={stopsStatus}
-          homeCurrency={homeCurrency}
-          profileGaps={profileGaps}
-          stopNames={stopNames}
-          spending={spending}
-          people={people}
-          onAddSpending={(draft) => setSheet({ expense: null, draft: draft ?? {} })}
-          onEditExpense={(expense) => setSheet({ expense, draft: {} })}
-          onMakeCheaper={(text) => {
-            setCheaper({ total: budget.total, updatedAt: trip.updatedAt, messages: messages.length });
-            chatSend.current?.(text);
-            document.getElementById("trip-chat")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-          }}
-          savings={savings}
-          onDismissSavings={() => setCheaper(null)}
-        />
+        {header}
 
-        <BookAheadCard
-          tripId={trip.id}
-          rows={bookAhead.rows}
-          status={bookAheadStatus}
-          bookings={Object.fromEntries(budget.payments.items.map((item) => [item.itemKey, item]))}
-          context={{
-            currency: budget.currency ?? homeCurrency,
-            travelers: budget.travelers,
-            nights: budget.nights,
-            days: budget.byDay.length,
-            people,
-          }}
-        />
+        {/* The trip at a glance: cost leads, weather and bookings beside it. Details open underneath. */}
+        <div className="@container">
+          <div className="grid gap-3 @lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+            <BudgetTile
+              budget={budget}
+              status={budgetStatus}
+              extrasStatus={extrasStatus}
+              stopsStatus={stopsStatus}
+              spending={spending}
+              savings={savings}
+              onDismissSavings={() => setCheaper(null)}
+              open={panel === "budget"}
+              controls="budget-details"
+              onToggle={() => toggle("budget")}
+              onMakeCheaper={() => {
+                setPanel("budget");
+                setCheaperOpen(true);
+              }}
+            />
+            <div className="grid gap-3 @sm:grid-cols-2 @lg:grid-cols-1 @lg:grid-rows-[auto_1fr]">
+              <WeatherTile
+                state={weather}
+                open={panel === "weather"}
+                controls="weather-details"
+                onToggle={() => toggle("weather")}
+              />
+              <BookAheadTile
+                rows={bookAhead.rows}
+                status={bookAheadStatus}
+                open={panel === "book"}
+                controls="book-ahead-details"
+                onToggle={() => toggle("book")}
+              />
+            </div>
+          </div>
+        </div>
 
-        <div role="tablist" aria-label="Days" className="segmented">
+        <DetailsPanel id="budget-details" title="Budget details" hidden={panel !== "budget"} onClose={() => setPanel(null)}>
+          <BudgetDetails
+            tripId={trip.id}
+            budget={budget}
+            status={budgetStatus}
+            extrasStatus={extrasStatus}
+            stopsStatus={stopsStatus}
+            homeCurrency={homeCurrency}
+            profileGaps={profileGaps}
+            stopNames={stopNames}
+            spending={spending}
+            people={people}
+            onAddSpending={(draft) => setSheet({ expense: null, draft: draft ?? {} })}
+            onEditExpense={(expense) => setSheet({ expense, draft: {} })}
+            onMakeCheaper={(text) => {
+              setCheaper({ total: budget.total, updatedAt: trip.updatedAt, messages: messages.length });
+              chatSend.current?.(text);
+              document.getElementById("trip-chat")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            }}
+            cheaperOpen={cheaperOpen}
+            onCheaperOpenChange={setCheaperOpen}
+          />
+        </DetailsPanel>
+
+        {weather.weather && (
+          <DetailsPanel id="weather-details" title="What to wear" hidden={panel !== "weather"} onClose={() => setPanel(null)}>
+            <WeatherDetails weather={weather.weather} />
+          </DetailsPanel>
+        )}
+
+        <DetailsPanel id="book-ahead-details" title="Book ahead" hidden={panel !== "book"} onClose={() => setPanel(null)}>
+          <BookAheadDetails
+            tripId={trip.id}
+            rows={bookAhead.rows}
+            status={bookAheadStatus}
+            bookings={Object.fromEntries(budget.payments.items.map((item) => [item.itemKey, item]))}
+            context={bookingContext}
+          />
+        </DetailsPanel>
+
+        <div id="itinerary" role="tablist" aria-label="Days" className="segmented">
           {snapshot.days.map((d) => (
             <button
               key={d.dayNumber}
@@ -269,13 +332,7 @@ export function TripWorkspace({
               .filter((r) => r.key.startsWith("stop:") && !r.dismissed && r.status !== "booked")
               .map((r) => [r.key.slice(5), r]),
           )}
-          booking={{
-            currency: budget.currency ?? homeCurrency,
-            travelers: budget.travelers,
-            nights: budget.nights,
-            days: budget.byDay.length,
-            people,
-          }}
+          booking={bookingContext}
           onLogSpending={(activity) =>
             setSheet({
               expense: null,
@@ -304,14 +361,16 @@ export function TripWorkspace({
       </section>
 
       <aside className="flex flex-col gap-4 lg:sticky lg:top-8 lg:h-[calc(100dvh-4rem)]">
-        <DayMap
-          points={points}
-          routes={routes}
-          center={center}
-          focusId={focusId}
-          onSelect={setFocusId}
-          className="h-72 shrink-0 lg:h-[42%]"
-        />
+        <div id="trip-map" className="h-72 shrink-0 lg:h-[42%]">
+          <DayMap
+            points={points}
+            routes={routes}
+            center={center}
+            focusId={focusId}
+            onSelect={setFocusId}
+            className="size-full"
+          />
+        </div>
         <ChatPanel
           tripId={trip.id}
           messages={messages}
@@ -346,5 +405,33 @@ export function TripWorkspace({
         </ExpenseSheet>
       )}
     </div>
+  );
+}
+
+/** A tile's full details, opened under the overview. Kept mounted so half-filled forms survive closing it. */
+function DetailsPanel({
+  id,
+  title,
+  hidden,
+  onClose,
+  children,
+}: {
+  id: string;
+  title: string;
+  hidden: boolean;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <section id={id} hidden={hidden} aria-label={title} className="card">
+      <div className="flex items-center gap-3 px-4 pt-3 sm:px-5">
+        <h2 className="section-title min-w-0 flex-1">{title}</h2>
+        <button type="button" className="btn btn-ghost btn-sm btn-icon -mr-1.5" onClick={onClose}>
+          <X className="size-4" aria-hidden />
+          <span className="sr-only">Close {title.toLowerCase()}</span>
+        </button>
+      </div>
+      <div className="px-4 pt-2 pb-4 sm:px-5">{children}</div>
+    </section>
   );
 }

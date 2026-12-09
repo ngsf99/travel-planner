@@ -20,6 +20,19 @@ export function tripLength(start: string, end: string): number {
   return Math.round((toUtc(end).getTime() - toUtc(start).getTime()) / DAY_MS) + 1;
 }
 
+/** "Starts in · 277 days", "Happening now · Day 2 of 5", "Ended · 3 days ago". Dates are YYYY-MM-DD. */
+export function countdown(start: string, end: string, today: string): { label: string; value: string } {
+  if (today < start) {
+    const until = tripLength(today, start) - 1;
+    return until === 1 ? { label: "Starts", value: "Tomorrow" } : { label: "Starts in", value: `${until} days` };
+  }
+  if (today <= end) {
+    return { label: "Happening now", value: `Day ${tripLength(start, today)} of ${tripLength(start, end)}` };
+  }
+  const ago = tripLength(end, today) - 1;
+  return { label: "Ended", value: ago === 1 ? "Yesterday" : `${ago} days ago` };
+}
+
 export function weekday(iso: string): string {
   return toUtc(iso).toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" });
 }
