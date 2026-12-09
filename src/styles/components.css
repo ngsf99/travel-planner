@@ -311,7 +311,7 @@
   padding: 0.6875rem 0.875rem;
   border: 0;
   border-radius: var(--radius-md);
-  background: var(--control);
+  background-color: var(--control);
   box-shadow: var(--control-shadow);
   color: var(--fg);
   /* 16px on phones, so iOS doesn't zoom in on focus. */
@@ -330,7 +330,18 @@
   }
 
   &:hover:not(:focus):not(:disabled) {
-    background: color-mix(in oklch, var(--control), var(--fg) 4%);
+    background-color: color-mix(in oklch, var(--control), var(--fg) 4%);
+  }
+
+  /* Our own chevron instead of the browser's, which sits at a different spot in each browser
+     and ignores the padding. Same inset as the text on the left. */
+  &:is(select):not([multiple]) {
+    appearance: none;
+    padding-right: 2.5rem;
+    background-image: var(--select-arrow);
+    background-repeat: no-repeat;
+    background-position: right 0.875rem center;
+    background-size: 1rem;
   }
 
   &:focus {
