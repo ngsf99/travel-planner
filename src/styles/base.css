@@ -24,14 +24,15 @@
   }
 
   /*
-   * Controls take their fill from where they sit: white with a soft shadow on the ground,
-   * tinted and flat on a white surface, white again on a tinted panel inside that.
+   * Controls and tinted panels take their fill from where they sit: the card colour on the
+   * ground, the inner colour on a card, and the card colour again on a panel inside that.
    */
   .card,
   .composer,
   .bg-surface {
     --control: var(--surface-muted);
     --control-shadow: none;
+    --tint: var(--surface-muted);
   }
 
   .panel-muted,

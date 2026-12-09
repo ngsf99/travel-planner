@@ -121,43 +121,46 @@
 :root {
   color-scheme: light;
 
-  /* Ground, rail and cards: three neutral tones, so nothing needs an outline. */
-  --canvas: #f2f2f4;
-  --rail: #e9e9ec;
+  /* Mist: a faint lavender ground and rail, white cards with a soft lavender shadow, and a
+     lavender fill inside them. Nothing needs an outline. */
+  --canvas: #f3f2fa;
+  --rail: #e9e7f5;
   --surface: #ffffff;
-  --surface-muted: #ededf0;
+  --surface-muted: #efedf9;
+  /* A tinted panel or soft button: white on the ground, lavender inside a card (base.css). */
+  --tint: var(--surface);
   /* Hairlines are barely there: only for rows of figures and focus outlines. */
   --border: rgb(20 20 30 / 0.07);
   --border-strong: rgb(20 20 30 / 0.16);
 
-  /* Controls (inputs, chips, tabs, secondary buttons) are white on the ground and
-     tinted inside a card. Containers set these two in base.css. */
+  /* Controls (inputs, chips, tabs, secondary buttons) take the card colour on the page and
+     the inner colour inside a card. Containers set these two in base.css. */
   --control: var(--surface);
   --control-shadow: var(--shadow-xs);
 
-  --fg: #1f1f1f;
-  --fg-muted: #595959;
-  --fg-subtle: #666666; /* ≥4.5:1 on the ground */
+  --fg: #1c1b26;
+  --fg-muted: #555366;
+  --fg-subtle: #69667a; /* ≥4.5:1 on the ground */
 
   /* The three gradients. They are the same in both themes; text on them is --on-grad. */
-  --grad-cool: linear-gradient(90deg, #a898f8, #75c4ef);
+  --grad-cool: linear-gradient(90deg, #8f7df5, #55aee6);
   --grad-warm: linear-gradient(100deg, #c68fce, #d8a8bd 55%, #e4b5ae);
-  --grad-fresh: linear-gradient(90deg, #b7e8c8, #75c4ef 50%, #b28df3);
+  --grad-fresh: linear-gradient(90deg, #9fdcb6, #55aee6 50%, #9d79ef);
   /* The cool gradient as a text fill: deepened here so it reads on the pale ground. */
   --grad-text: linear-gradient(90deg, #5546d1, #1a78b8);
   --on-grad: #17171c;
   --on-grad-muted: #3d3540;
 
-  --accent: #a898f8;
-  --accent-hover: #9685f5;
+  --accent: #8f7df5;
+  --accent-hover: #7f6bf2;
   --accent-fg: var(--on-grad);
-  --accent-strong: #5546d1; /* ≥4.5:1 on the ground for links */
-  --accent-soft: #e7e4fb;
-  --accent-soft-fg: #4a3cc0;
+  --accent-strong: #4b3bcf; /* ≥4.5:1 on the ground for links */
+  --accent-soft: #e4e0fc;
+  --accent-soft-fg: #4434b8;
   --ring: #6a5ae0;
 
   /* Hero panels fade from a soft lavender to the page background. */
-  --hero-from: #dedafa;
+  --hero-from: #e2ddfb;
   --hero-to: var(--canvas);
 
   --success: #1f7a47;
@@ -184,8 +187,9 @@
   --cat-rest: #1f7a47;
   --cat-rest-soft: #dff3e7;
 
-  --shadow-color: rgb(20 20 30 / 0.08);
-  --shadow-strong: rgb(60 60 90 / 0.22);
+  --shadow-color: rgb(40 30 90 / 0.08);
+  --shadow-xs: 0 1px 2px rgb(40 30 90 / 0.07), 0 6px 16px -8px rgb(40 30 90 / 0.14);
+  --shadow-strong: rgb(40 30 90 / 0.2);
 
   /* Behind a dialog. */
   --scrim: rgb(20 20 30 / 0.45);
@@ -217,8 +221,13 @@
 
 /* Dark theme: a charcoal ground, slightly lighter cards, the same gradients. */
 :root[data-theme="dark"] {
+  --grad-cool: linear-gradient(90deg, #a898f8, #75c4ef);
+  --grad-fresh: linear-gradient(90deg, #b7e8c8, #75c4ef 50%, #b28df3);
   --grad-text: var(--grad-cool);
   color-scheme: dark;
+
+  --tint: var(--surface-muted);
+  --shadow-xs: 0 1px 2px 0 var(--shadow-color);
 
   --canvas: #1f1f1f;
   --rail: #1a1a1a;
@@ -231,6 +240,7 @@
   --fg-muted: #b0b0b0;
   --fg-subtle: #9a9a9a;
 
+  --accent: #a898f8;
   --accent-hover: #b9acfa;
   --accent-strong: #a9b6ff;
   --accent-soft: #322f4a;

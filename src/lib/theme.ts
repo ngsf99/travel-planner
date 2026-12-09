@@ -6,7 +6,7 @@ export type Theme = "light" | "dark";
 export const THEME_KEY = "theme";
 
 /** Browser chrome colour per theme: the page ground (`--canvas` in tokens.css). */
-export const THEME_COLOR: Record<Theme, string> = { light: "#f2f2f4", dark: "#1f1f1f" };
+export const THEME_COLOR: Record<Theme, string> = { light: "#f3f2fa", dark: "#1f1f1f" };
 
 /**
  * Runs inline in <head>, before first paint: the saved theme, or the system setting until the
