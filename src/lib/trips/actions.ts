@@ -9,7 +9,9 @@ import { z } from "zod";
 
 import { db } from "@/db";
 import { localePath } from "@/i18n/config";
-import { getRequestLocale } from "@/i18n/server";
+import type { Dictionary } from "@/i18n/dictionaries";
+import { fmt } from "@/i18n/format";
+import { getRequestLocale, getRequestT } from "@/i18n/server";
 import { activities, chatMessages, travelerProfiles, tripBookings, tripExpenses, trips, tripVersions } from "@/db/schema";
 import { suggestClothing } from "@/lib/ai/clothing";
 import { AiError, describeAiFailure } from "@/lib/ai/client";
@@ -79,9 +81,11 @@ export type IntakeResult = { reply: string; quickReplies: string[] } | { error: 
  */
 export async function planFromPrompt(input: unknown): Promise<IntakeResult> {
   const user = await requireUser("/trips/new");
+  const { t, locale } = await getRequestT();
+  const words = t.newTrip.intake;
   const parsed = IntakeTurns.safeParse(input);
   if (!parsed.success || parsed.data.at(-1)?.role !== "user") {
-    return { error: "Tell me a bit about the trip you have in mind." };
+    return { error: words.empty };
   }
   const turns = parsed.data;
   const today = new Date().toISOString().slice(0, 10);
@@ -94,10 +98,10 @@ export async function planFromPrompt(input: unknown): Promise<IntakeResult> {
     return { error: describeAiFailure(error) };
   }
 
-  const problem = request.status === "ready" ? checkDates(request, today) : null;
+  const problem = request.status === "ready" ? checkDates(request, today, t) : null;
   if (request.status !== "ready" || problem) {
     return {
-      reply: problem ?? (request.reply.trim() || "Where would you like to go, and when?"),
+      reply: problem ?? (request.reply.trim() || words.whereWhen),
       quickReplies: problem ? [] : request.quick_replies.map((q) => q.trim()).filter(Boolean).slice(0, 4),
     };
   }
@@ -112,7 +116,7 @@ export async function planFromPrompt(input: unknown): Promise<IntakeResult> {
     .insert(trips)
     .values({
       userId: user.id,
-      title: `${destination} trip`,
+      title: fmt(words.draftTitle, { destination }),
       destination,
       startDate: request.start_date,
       endDate: request.end_date,
@@ -136,16 +140,17 @@ export async function planFromPrompt(input: unknown): Promise<IntakeResult> {
     .returning({ id: trips.id });
 
   // The trip page starts generation as soon as it sees a draft trip.
-  redirect(localePath(await getRequestLocale(), `/trips/${trip.id}`));
+  redirect(localePath(locale, `/trips/${trip.id}`));
 }
 
-function checkDates(request: TripRequestOutput, today: string): string | null {
-  if (!request.destination.trim()) return "Where would you like to go?";
-  if (!isIsoDate(request.start_date) || !isIsoDate(request.end_date)) return "Which dates are you thinking of?";
-  if (request.start_date < today) return "Those dates are in the past. When would you like to go?";
+function checkDates(request: TripRequestOutput, today: string, t: Dictionary): string | null {
+  const words = t.newTrip.intake;
+  if (!request.destination.trim()) return words.where;
+  if (!isIsoDate(request.start_date) || !isIsoDate(request.end_date)) return words.dates;
+  if (request.start_date < today) return words.past;
   const days = tripLength(request.start_date, request.end_date);
-  if (days < 1) return "The end date comes before the start. Which dates did you mean?";
-  if (days > MAX_TRIP_DAYS) return `I can plan up to ${MAX_TRIP_DAYS} days for now. Could you pick a shorter stretch?`;
+  if (days < 1) return words.endBeforeStart;
+  if (days > MAX_TRIP_DAYS) return fmt(words.tooLong, { max: MAX_TRIP_DAYS });
   return null;
 }
 

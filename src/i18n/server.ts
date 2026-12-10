@@ -31,3 +31,9 @@ export async function getRequestLocale(): Promise<Locale> {
   const value = (await cookies()).get(LOCALE_COOKIE)?.value;
   return isLocale(value) ? value : DEFAULT_LOCALE;
 }
+
+/** getT() for Server Actions and Route Handlers (the language comes from the cookie). */
+export async function getRequestT(): Promise<{ t: Dictionary; locale: Locale }> {
+  const locale = await getRequestLocale();
+  return { t: DICTIONARIES[locale], locale };
+}

@@ -21,6 +21,8 @@ export const en = {
     searchTrips: "Search trips",
     signOut: "Sign out",
     startPlanning: "Start planning",
+    /** Joins items in a sentence: "food, coffee". */
+    listSep: ", ",
   },
 
   /** Side rail, phone menu and top bars. */
@@ -177,6 +179,59 @@ export const en = {
       budget: "Budget",
       bookings: "Bookings",
       countdown: "Countdown",
+    },
+  },
+
+  newTrip: {
+    heading: "Where to next?",
+    lead: "Describe it in your own words, or start from an idea and change anything. I'll ask if something important is missing, then plan it day by day.",
+    greeting:
+      "Where are you headed? Tell me the place, roughly when, who's coming and what you're into, and I'll plan the rest.",
+    reading: "Reading your trip…",
+    promptLabel: "Describe your trip",
+    placeholder: "Honeymoon in Lisbon for 5 days in early May. We love food, wine and sunset views…",
+    replyPlaceholder: "Reply…",
+    send: "Send",
+    lostConnection: "Lost the connection. Please try again.",
+    profileFew: "Your profile is {filled} of {total} filled. The more you fill in, the better your plans fit you.",
+    fillIn: "Fill it in",
+    profileUsed: "Planned around your profile: {used}",
+    edit: "Edit",
+    paceUsed: { relaxed: "relaxed pace", balanced: "balanced pace", packed: "packed pace" },
+    interestsUsed: "your interests",
+    foodUsed: "your food",
+    ideas: {
+      heading: "Ideas for you",
+      fromProfile: "From your profile: {tags}",
+      inSeason: "Good in the coming months",
+      lengthLabel: "Trip length",
+      anyLength: "Any length",
+      lengths: { weekend: "Weekend", week: "1 week", long: "2 weeks+" },
+      use: "Use idea",
+      hint: "Don't know where yet? Describe what you want, like “somewhere warm in March”, and I'll suggest three places to pick from.",
+      ask: "Ask for suggestions",
+      askPrompt: "Somewhere warm in March, under €1,500 for two. Suggest three places first.",
+      tags: {
+        food: "food",
+        culture: "history",
+        nature: "the outdoors",
+        beach: "beaches",
+        city: "neighbourhoods",
+        coffee: "coffee",
+        wine: "wine",
+      },
+    },
+    /** Replies from the server while reading the request (the rest come from the AI). */
+    intake: {
+      empty: "Tell me a bit about the trip you have in mind.",
+      whereWhen: "Where would you like to go, and when?",
+      where: "Where would you like to go?",
+      dates: "Which dates are you thinking of?",
+      past: "Those dates are in the past. When would you like to go?",
+      endBeforeStart: "The end date comes before the start. Which dates did you mean?",
+      tooLong: "I can plan up to {max} days for now. Could you pick a shorter stretch?",
+      /** The trip's name until the plan gives it one. */
+      draftTitle: "{destination} trip",
     },
   },
 
