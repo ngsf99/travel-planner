@@ -3,6 +3,8 @@
 import { Plus, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 
+import { useT } from "@/i18n/client";
+import { fmt } from "@/i18n/format";
 import { formatDay } from "@/lib/dates";
 import { hoursFixMessage, hoursIssues } from "@/lib/hours/check";
 import {
@@ -76,13 +78,6 @@ const EXPENSE_CATEGORY_OF: Record<ActivityCategory, ExpenseCategory> = {
   other: "other",
 };
 
-const TRAVEL_OFFLINE = "Couldn't get travel times. Check your connection and reload.";
-const HOURS_OFFLINE = "Couldn't get opening hours. Check your connection and reload.";
-const COSTS_OFFLINE = "Couldn't read the costs in your plan. Check your connection and reload.";
-const BOOK_AHEAD_OFFLINE = "Couldn't check what needs booking. Check your connection and reload.";
-const STOPS_OFFLINE = "Couldn't estimate the missing prices. Check your connection and reload.";
-const EXTRAS_OFFLINE = "Couldn't estimate getting there, the stay and daily costs. Check your connection and reload.";
-
 export function TripWorkspace({
   header,
   trip,
@@ -101,6 +96,9 @@ export function TripWorkspace({
   people,
   bookAhead,
 }: Props) {
+  const { t, locale } = useT();
+  const w = t.trip.workspace;
+  const offline = w.offline;
   const [sheet, setSheet] = useState<{ expense: Expense | null; draft: ExpenseDraft } | null>(null);
   const chatSend = useRef<((text: string) => boolean) | null>(null);
   // The estimate when "Make it cheaper" was asked, to show what it saved once the change lands.
@@ -109,14 +107,14 @@ export function TripWorkspace({
   const [cheaperOpen, setCheaperOpen] = useState(false);
   const [selectedDay, setSelectedDay] = useState(1);
   const [focusId, setFocusId] = useState<string | null>(null);
-  const travelStatus = useBackgroundFill(trip, travelMissing, fillTravelTimes, TRAVEL_OFFLINE);
-  const hoursStatus = useBackgroundFill(trip, hoursMissing, fillOpeningHours, HOURS_OFFLINE);
+  const travelStatus = useBackgroundFill(trip, travelMissing, fillTravelTimes, offline.travel);
+  const hoursStatus = useBackgroundFill(trip, hoursMissing, fillOpeningHours, offline.hours);
   // Stops whose fix was sent to the chat, until the plan changes.
   const [hoursFixSent, setHoursFixSent] = useState<{ updatedAt: string; ids: string[] }>({ updatedAt: "", ids: [] });
-  const budgetStatus = useBackgroundFill(trip, budget.pending, fillCostEstimates, COSTS_OFFLINE);
-  const extrasStatus = useBackgroundFill(trip, budget.extrasPending ? 1 : 0, fillTripExtras, EXTRAS_OFFLINE);
-  const stopsStatus = useBackgroundFill(trip, budget.stopsPending ? 1 : 0, fillStopGuesses, STOPS_OFFLINE);
-  const bookAheadStatus = useBackgroundFill(trip, bookAhead.pending ? 1 : 0, fillBookAheadAdvice, BOOK_AHEAD_OFFLINE);
+  const budgetStatus = useBackgroundFill(trip, budget.pending, fillCostEstimates, offline.costs);
+  const extrasStatus = useBackgroundFill(trip, budget.extrasPending ? 1 : 0, fillTripExtras, offline.extras);
+  const stopsStatus = useBackgroundFill(trip, budget.stopsPending ? 1 : 0, fillStopGuesses, offline.stops);
+  const bookAheadStatus = useBackgroundFill(trip, bookAhead.pending ? 1 : 0, fillBookAheadAdvice, offline.bookAhead);
 
   const day = snapshot.days.find((d) => d.dayNumber === selectedDay) ?? snapshot.days[0];
   const weather = useTripWeather(trip.id, trip.weather, trip.status === "ready" && day !== undefined);
@@ -195,7 +193,7 @@ export function TripWorkspace({
 
   return (
     <div className="split-view">
-      <section aria-label="Itinerary" className="min-w-0 space-y-4">
+      <section aria-label={w.itinerary} className="min-w-0 space-y-4">
         {header}
 
         {/* The trip at a glance: cost leads, weather and bookings beside it. Details open underneath. */}
@@ -235,7 +233,7 @@ export function TripWorkspace({
           </div>
         </div>
 
-        <DetailsPanel id="budget-details" title="Budget details" hidden={panel !== "budget"} onClose={() => setPanel(null)}>
+        <DetailsPanel id="budget-details" title={w.budgetDetails} hidden={panel !== "budget"} onClose={() => setPanel(null)}>
           <BudgetDetails
             tripId={trip.id}
             budget={budget}
@@ -260,12 +258,12 @@ export function TripWorkspace({
         </DetailsPanel>
 
         {weather.weather && (
-          <DetailsPanel id="weather-details" title="What to wear" hidden={panel !== "weather"} onClose={() => setPanel(null)}>
+          <DetailsPanel id="weather-details" title={w.whatToWear} hidden={panel !== "weather"} onClose={() => setPanel(null)}>
             <WeatherDetails weather={weather.weather} />
           </DetailsPanel>
         )}
 
-        <DetailsPanel id="book-ahead-details" title="Book ahead" hidden={panel !== "book"} onClose={() => setPanel(null)}>
+        <DetailsPanel id="book-ahead-details" title={w.bookAhead} hidden={panel !== "book"} onClose={() => setPanel(null)}>
           <BookAheadDetails
             tripId={trip.id}
             rows={bookAhead.rows}
@@ -275,7 +273,7 @@ export function TripWorkspace({
           />
         </DetailsPanel>
 
-        <div id="itinerary" role="tablist" aria-label="Days" className="segmented">
+        <div id="itinerary" role="tablist" aria-label={w.days} className="segmented">
           {snapshot.days.map((d) => (
             <button
               key={d.dayNumber}
@@ -289,14 +287,14 @@ export function TripWorkspace({
               className="segmented-item"
             >
               <span className="flex items-center gap-1 text-xs font-medium opacity-65">
-                Day {d.dayNumber}
+                {fmt(w.day, { day: d.dayNumber })}
                 {issueDays.has(d.dayNumber) && (
-                  <span className="size-1.5 rounded-full bg-warning" title="A stop is planned while it's closed">
-                    <span className="sr-only">(opening hours clash)</span>
+                  <span className="size-1.5 rounded-full bg-warning" title={w.clashTitle}>
+                    <span className="sr-only">{w.clashSr}</span>
                   </span>
                 )}
               </span>
-              <span>{formatDay(d.date)}</span>
+              <span>{formatDay(d.date, locale)}</span>
             </button>
           ))}
         </div>
@@ -384,7 +382,7 @@ export function TripWorkspace({
           type="button"
           onClick={() => setSheet({ expense: null, draft: {} })}
           className="btn btn-primary fixed right-4 bottom-4 z-40 size-14 rounded-full p-0 shadow-lg lg:hidden"
-          aria-label="Add spending"
+          aria-label={w.addSpending}
         >
           <Plus className="size-6" aria-hidden />
         </button>
@@ -422,13 +420,14 @@ function DetailsPanel({
   onClose: () => void;
   children: React.ReactNode;
 }) {
+  const { t } = useT();
   return (
     <section id={id} hidden={hidden} aria-label={title} className="card">
       <div className="flex items-center gap-3 px-4 pt-3 sm:px-5">
         <h2 className="section-title min-w-0 flex-1">{title}</h2>
         <button type="button" className="btn btn-ghost btn-sm btn-icon -mr-1.5" onClick={onClose}>
           <X className="size-4" aria-hidden />
-          <span className="sr-only">Close {title.toLowerCase()}</span>
+          <span className="sr-only">{fmt(t.trip.workspace.close, { title })}</span>
         </button>
       </div>
       <div className="px-4 pt-2 pb-4 sm:px-5">{children}</div>

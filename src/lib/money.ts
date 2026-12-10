@@ -27,7 +27,13 @@ export function formatMoneyRange(money: Money, currency: string, locale: Locale 
   const min = roundEstimate(money.min);
   const max = roundEstimate(money.max);
   if (max - min < Math.max(1, max * 0.02)) return formatter(currency, locale).format(max);
-  return formatter(currency, locale).formatRange(min, max);
+  if (locale !== "ja") return formatter(currency, locale).formatRange(min, max);
+  // Japanese Intl gives "¥26,000 ～ ¥43,000"; like English, write the sign once and drop the
+  // spaces ("¥26,000～43,000") so ranges stay on one line.
+  const low = formatter(currency, locale).format(min);
+  const high = formatter(currency, locale).format(max);
+  const sign = low.match(/^[^\d-]+/)?.[0];
+  return `${low}～${sign && high.startsWith(sign) ? high.slice(sign.length) : high}`;
 }
 
 /** An amount the traveler typed, shown as typed (no rounding beyond the currency's cents). */

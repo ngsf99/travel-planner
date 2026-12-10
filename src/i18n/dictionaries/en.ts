@@ -1,6 +1,9 @@
 // English, the source language. Its shape is the Dictionary type, so every other language must
 // have the same keys (a missing one fails typecheck). Plain strings and objects only: `{name}`
 // placeholders are filled by fmt(), and { one, other } pairs by plural() (see ../format.ts).
+// Big areas live in their own files (en-trip.ts, …) and are plugged in below.
+
+import { enTrip } from "./en-trip";
 
 export const en = {
   meta: {
@@ -291,6 +294,8 @@ export const en = {
       food: { label: "Food", why: "where you eat" },
     },
   },
+
+  trip: enTrip,
 };
 
 type Widen<T> = T extends string ? string : { [K in keyof T]: Widen<T[K]> };

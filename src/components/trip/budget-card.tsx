@@ -29,6 +29,10 @@ import {
   Wallet,
   X,
 } from "lucide-react";
+import { Fmt, useT } from "@/i18n/client";
+import type { Locale } from "@/i18n/config";
+import type { Dictionary } from "@/i18n/dictionaries";
+import { fmt, plural } from "@/i18n/format";
 import { Link } from "@/i18n/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 
@@ -50,8 +54,10 @@ import {
   type SpendingSummary,
 } from "@/lib/trips/types";
 
-import { BookingForm, paymentStatus } from "./booking-form";
-import { EXPENSE_LABEL, type ExpenseDraft } from "./expense-form";
+import { paymentStatus } from "@/lib/budget/payment-text";
+
+import { BookingForm } from "./booking-form";
+import type { ExpenseDraft } from "./expense-form";
 import { CATEGORY } from "./category";
 
 type Props = {
@@ -84,6 +90,9 @@ type Tab = "estimate" | "payments" | "spending" | "cash";
 type ProfileGaps = { homeAirport: boolean; passport: boolean; cardFee: boolean };
 
 type Standing = { label: string; tone: string; bar: string };
+
+/** The budget card's strings. */
+type B = Dictionary["trip"]["budget"];
 
 const KIND_ICON: Record<ExtraKind, LucideIcon> = {
   getting_there: Plane,
@@ -120,19 +129,20 @@ const BUFFERS = [0, 5, 10, 15, 20];
 const DAY_TO_DAY_KINDS = new Set<ExtraKind>(["getting_around", "meals", "tips"]);
 
 /** Where the plan's estimated total sits against the traveler's budget. */
-function standing(total: Money, target: number | null): Standing | null {
+function standing(total: Money, target: number | null, b: B): Standing | null {
   if (target === null) return null;
-  if (total.max <= target) return { label: "Within budget", tone: "badge-success", bar: "bg-success" };
-  if (total.min <= target) return { label: "May go over", tone: "badge-warning", bar: "bg-warning" };
-  return { label: "Over budget", tone: "badge-danger", bar: "bg-danger" };
+  if (total.max <= target) return { label: b.standing.within, tone: "badge-success", bar: "bg-success" };
+  if (total.min <= target) return { label: b.standing.may, tone: "badge-warning", bar: "bg-warning" };
+  return { label: b.standing.over, tone: "badge-danger", bar: "bg-danger" };
 }
 
 /** "≈ ¥2,500–4,000 per person a day", "¥30,000 a night for everyone", "€90 for everyone". */
-function describeBasis(basis: CostBasis, approx: boolean, travelers: number): string {
-  const value = approx ? `≈ ${formatMoneyRange(basis.amount, basis.currency)}` : formatMoneyExact(basis.amount.max, basis.currency);
-  const when = basis.unit === "day" ? " a day" : basis.unit === "night" ? " a night" : "";
-  if (basis.per === "person") return `${value} per person${when}`;
-  return `${value}${when}${travelers > 1 ? " for everyone" : ""}`;
+function describeBasis(basis: CostBasis, approx: boolean, travelers: number, b: B, locale: Locale): string {
+  const value = approx
+    ? `≈ ${formatMoneyRange(basis.amount, basis.currency, locale)}`
+    : formatMoneyExact(basis.amount.max, basis.currency, locale);
+  const forms = basis.per === "person" ? b.basis.person : travelers > 1 ? b.basis.everyone : b.basis.group;
+  return fmt(forms[basis.unit], { value });
 }
 
 type TileProps = Pick<Props, "budget" | "status" | "extrasStatus" | "stopsStatus" | "spending" | "savings" | "onDismissSavings"> & {
@@ -165,6 +175,8 @@ export function BudgetTile({
   onToggle,
   onMakeCheaper,
 }: TileProps) {
+  const { t, locale } = useT();
+  const b = t.trip.budget;
   const { currency } = budget;
   const statuses = [status, extrasStatus, stopsStatus];
   const loading = statuses.includes("loading");
@@ -175,34 +187,31 @@ export function BudgetTile({
       <section id="trip-costs" className="card flex flex-col gap-2 p-4" aria-live="polite">
         <p className="stat-label flex items-center gap-2">
           {loading ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : <Wallet className="size-4" aria-hidden />}
-          Estimated cost
+          {b.estimatedCost}
         </p>
-        <p className="text-fg-muted">
-          {loading
-            ? "Adding up what your trip will cost…"
-            : (error ?? "No prices in this plan yet. Ask the trip assistant to add cost estimates.")}
+        <p className="text-fg-muted">{loading ? b.adding : (error ?? b.noPrices)}
         </p>
       </section>
     );
   }
 
   const target = budget.target?.inTripCurrency ?? null;
-  const verdict = standing(budget.total, target);
+  const verdict = standing(budget.total, target, b);
   const home = budget.home;
   const wholeTrip = budget.extras.length > 0;
   const overLimits = (spending?.limits ?? []).filter((c) => c.estimate.level !== "ok" || c.spent.level === "over");
 
   // The parts of the total, biggest first.
   const lines: { key: string; icon: LucideIcon; label: string; total: Money }[] = [
-    { key: "stops", icon: Ticket, label: "Stops in your plan", total: budget.stops },
+    { key: "stops", icon: Ticket, label: b.stopsInPlan, total: budget.stops },
     ...budget.extras.flatMap((line) =>
       line.total && !line.off ? [{ key: line.id, icon: KIND_ICON[line.kind], label: line.label, total: line.total }] : [],
     ),
     ...(budget.cardFee && budget.cardFee.total.max > 0
-      ? [{ key: "card-fee", icon: CreditCard, label: "Card fees abroad", total: budget.cardFee.total }]
+      ? [{ key: "card-fee", icon: CreditCard, label: b.cardFeesAbroad, total: budget.cardFee.total }]
       : []),
     ...(budget.buffer.percent > 0
-      ? [{ key: "buffer", icon: LifeBuoy, label: `Buffer, ${budget.buffer.percent}%`, total: budget.buffer.total }]
+      ? [{ key: "buffer", icon: LifeBuoy, label: fmt(b.bufferLine, { percent: budget.buffer.percent }), total: budget.buffer.total }]
       : []),
   ]
     .filter((line) => line.total.max > 0)
@@ -212,29 +221,35 @@ export function BudgetTile({
   const overdue = payments.filter((i) => i.status === "overdue").length;
 
   return (
-    <section id="trip-costs" className="card flex flex-col p-4" aria-label="Estimated budget">
+    <section id="trip-costs" className="card flex flex-col p-4" aria-label={b.label}>
       <div className="flex items-center gap-2">
         <p className="stat-label flex min-w-0 flex-1 items-center gap-2">
           {loading && <LoaderCircle className="size-4 animate-spin" aria-hidden />}
-          Estimated cost
+          {b.estimatedCost}
         </p>
         {verdict && <span className={`badge shrink-0 ${verdict.tone}`}>{verdict.label}</span>}
       </div>
       <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
-        <span className="text-2xl font-bold tabular-nums">≈ {formatMoneyRange(budget.perPerson, currency)}</span>
-        <span className="text-sm text-fg-muted">per person</span>
+        <span className="text-2xl font-bold tabular-nums">≈ {formatMoneyRange(budget.perPerson, currency, locale)}</span>
+        <span className="text-sm text-fg-muted">{b.perPerson}</span>
       </p>
       <p className="mt-0.5 text-xs text-fg-subtle tabular-nums" aria-live="polite">
-        {budget.travelers > 1 && `${formatMoneyRange(budget.total, currency)} for ${budget.travelers} · `}
+        {budget.travelers > 1 &&
+          fmt(b.forCount, { amount: formatMoneyRange(budget.total, currency, locale), count: budget.travelers })}
         {home &&
-          `≈ ${formatMoneyRange({ min: budget.perPerson.min * home.rate, max: budget.perPerson.max * home.rate }, home.currency)} per person · `}
+          fmt(b.homePerPerson, {
+            amount: formatMoneyRange(
+              { min: budget.perPerson.min * home.rate, max: budget.perPerson.max * home.rate },
+              home.currency,
+            ),
+          })}
         {extrasStatus === "loading"
-          ? "estimating getting there, stay, meals and fees…"
+          ? b.estimatingExtras
           : stopsStatus === "loading"
-            ? "estimating missing prices…"
+            ? b.estimatingMissing
             : wholeTrip
-              ? "whole trip"
-              : "stops in your plan"}
+              ? b.wholeTrip
+              : b.stopsOnly}
       </p>
 
       <div className="mt-3">
@@ -242,9 +257,7 @@ export function BudgetTile({
           <BudgetBar total={budget.total} target={target} currency={currency} verdict={verdict} compact />
         ) : (
           <p className="text-xs text-fg-muted">
-            {budget.target
-              ? `Your budget is in ${budget.target.currency}, which can't be converted to ${currency} right now.`
-              : "No budget set yet. Add one in the details to see how the plan compares."}
+            {budget.target ? fmt(b.cantConvert, { budget: budget.target.currency, currency }) : b.noBudget}
           </p>
         )}
       </div>
@@ -252,27 +265,29 @@ export function BudgetTile({
       {overLimits.length > 0 && (
         <p className="mt-3 flex items-start gap-1.5 rounded-lg bg-danger-soft px-3 py-2 text-xs text-danger">
           <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          {overLimits.map((check) => limitSentence(check, currency)).join(" · ")}
+          {overLimits.map((check) => limitSentence(check, currency, b, locale)).join(" · ")}
         </p>
       )}
       {savings !== null && (
         <p className="mt-3 flex items-center gap-2 rounded-lg bg-success-soft px-3 py-2 text-xs">
           <span className="min-w-0 flex-1">
             {Math.abs(savings) < 1
-              ? "Make it cheaper: no change to the estimate yet."
+              ? b.savingsNone
               : savings > 0
-                ? `Make it cheaper saved ≈ ${formatMoney(savings, currency)} on the estimate.`
-                : `The last change added ≈ ${formatMoney(-savings, currency)} to the estimate.`}
+                ? fmt(b.savingsSaved, { amount: formatMoney(savings, currency, locale) })
+                : fmt(b.savingsAdded, { amount: formatMoney(-savings, currency, locale) })}
           </span>
           <button type="button" className="link-muted" onClick={onDismissSavings}>
-            Dismiss
+            {b.dismiss}
           </button>
         </p>
       )}
 
       {/* On phones the list waits in the details, so the day plan isn't pushed a screen down. */}
       <div className="hidden sm:block">
-        <h3 className="mt-4 text-xs font-semibold text-fg-subtle">Biggest costs{budget.travelers > 1 ? `, for ${budget.travelers}` : ""}</h3>
+        <h3 className="mt-4 text-xs font-semibold text-fg-subtle">
+          {budget.travelers > 1 ? fmt(b.biggestFor, { count: budget.travelers }) : b.biggest}
+        </h3>
         <ul className="mt-1.5 space-y-1.5">
           {lines.slice(0, TILE_LINES).map(({ key, icon: Icon, label, total }) => (
             <li key={key} className="flex items-baseline justify-between gap-3 text-sm">
@@ -280,16 +295,18 @@ export function BudgetTile({
                 <Icon className="size-3.5 shrink-0 self-center text-fg-subtle" aria-hidden />
                 <span className="truncate">{label}</span>
               </span>
-              <span className="shrink-0 tabular-nums">{formatMoneyRange(total, currency)}</span>
+              <span className="shrink-0 tabular-nums">{formatMoneyRange(total, currency, locale)}</span>
             </li>
           ))}
           {extrasStatus === "loading" && budget.extras.length === 0 && (
             <li className="flex items-center gap-2 text-xs text-fg-muted">
               <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
-              Estimating getting there, your stay, getting around and meals…
+              {b.estimatingList}
             </li>
           )}
-          {lines.length > TILE_LINES && <li className="text-xs text-fg-subtle">and {lines.length - TILE_LINES} more in the details</li>}
+          {lines.length > TILE_LINES && (
+            <li className="text-xs text-fg-subtle">{fmt(b.moreInDetails, { count: lines.length - TILE_LINES })}</li>
+          )}
         </ul>
 
         {(budget.payments.booked > 0 || budget.cash.total.max > 0) && (
@@ -298,15 +315,18 @@ export function BudgetTile({
               <li className="flex items-center gap-1.5">
                 <CreditCard className="size-3.5 shrink-0 text-fg-subtle" aria-hidden />
                 <span>
-                  {formatMoney(budget.payments.paid, currency)} paid of {formatMoney(budget.payments.booked, currency)} booked
-                  {overdue > 0 && <span className="font-semibold text-danger"> · {overdue} overdue</span>}
+                  {fmt(b.paidOfBooked, {
+                    paid: formatMoney(budget.payments.paid, currency, locale),
+                    booked: formatMoney(budget.payments.booked, currency, locale),
+                  })}
+                  {overdue > 0 && <span className="font-semibold text-danger">{fmt(b.overdueCount, { count: overdue })}</span>}
                 </span>
               </li>
             )}
             {budget.cash.total.max > 0 && (
               <li className="flex items-center gap-1.5">
                 <Banknote className="size-3.5 shrink-0 text-fg-subtle" aria-hidden />
-                Bring ≈ {formatMoneyRange(budget.cash.total, currency)} in cash
+                {fmt(b.bringCash, { amount: formatMoneyRange(budget.cash.total, currency, locale) })}
               </li>
             )}
           </ul>
@@ -315,11 +335,11 @@ export function BudgetTile({
 
       <div className="mt-auto flex flex-wrap gap-2 pt-4">
         <button type="button" className="btn btn-secondary btn-sm" aria-expanded={open} aria-controls={controls} onClick={onToggle}>
-          Budget details
+          {b.details}
           <ChevronDown className={`size-4 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
         </button>
         <button type="button" className="btn btn-soft btn-sm" onClick={onMakeCheaper}>
-          <BadgePercent className="size-4" aria-hidden /> Make it cheaper
+          <BadgePercent className="size-4" aria-hidden /> {b.makeCheaper}
         </button>
       </div>
       {error && <p className="mt-2 text-xs text-warning">{error}</p>}
@@ -354,13 +374,15 @@ export function BudgetDetails({
   cheaperOpen,
   onCheaperOpenChange,
 }: DetailsProps) {
+  const { t, locale } = useT();
+  const b = t.trip.budget;
   const [tab, setTab] = useState<Tab>("estimate");
   const { currency } = budget;
   const statuses = [status, extrasStatus, stopsStatus];
   if (!currency) return null;
 
   const target = budget.target?.inTripCurrency ?? null;
-  const verdict = standing(budget.total, target);
+  const verdict = standing(budget.total, target, b);
   // The form's "ask" closes it; opening it from the tile shows the Estimate tab it lives on.
   const shown = cheaperOpen ? "estimate" : tab;
 
@@ -368,21 +390,11 @@ export function BudgetDetails({
     <div className="space-y-5">
       {target !== null && verdict && <BudgetBar total={budget.total} target={target} currency={currency} verdict={verdict} />}
       {budget.target && target === null && (
-        <p className="text-xs text-fg-muted">
-          Your budget is in {budget.target.currency}, which can&apos;t be converted to {currency} right now, so it
-          isn&apos;t compared.
-        </p>
+        <p className="text-xs text-fg-muted">{fmt(b.cantConvertLong, { budget: budget.target.currency, currency })}</p>
       )}
 
-      <div role="tablist" aria-label="Budget views" className="segmented">
-        {(
-          [
-            ["estimate", "Estimate"],
-            ["payments", "Payments"],
-            ["spending", "Spending"],
-            ["cash", "Cash"],
-          ] as const
-        ).map(([value, text]) => (
+      <div role="tablist" aria-label={b.views} className="segmented">
+        {(["estimate", "payments", "spending", "cash"] as const).map((value) => (
           <button
             key={value}
             type="button"
@@ -395,9 +407,9 @@ export function BudgetDetails({
             className="segmented-item"
           >
             <span>
-              {text}
+              {b.tabs[value]}
               {value === "payments" && budget.payments.items.some((i) => i.status === "overdue") && (
-                <span className="ml-1 inline-block size-1.5 rounded-full bg-danger align-middle" aria-label="overdue payments" />
+                <span className="ml-1 inline-block size-1.5 rounded-full bg-danger align-middle" aria-label={b.overduePayments} />
               )}
             </span>
           </button>
@@ -448,20 +460,20 @@ export function BudgetDetails({
 
           <div className="grid gap-5 sm:grid-cols-2">
             <div>
-              <h3 className="stat-label">Per person, by day</h3>
+              <h3 className="stat-label">{b.perPersonByDay}</h3>
               <ul className="mt-2 space-y-1.5">
                 {budget.byDay.map((day) => (
                   <li key={day.dayNumber} className="flex justify-between gap-3 tabular-nums">
-                    <span className="text-fg-muted">Day {day.dayNumber}</span>
-                    <span>{day.perPerson.max > 0 ? formatMoneyRange(day.perPerson, currency) : "Free"}</span>
+                    <span className="text-fg-muted">{fmt(b.day, { day: day.dayNumber })}</span>
+                    <span>{day.perPerson.max > 0 ? formatMoneyRange(day.perPerson, currency, locale) : b.free}</span>
                   </li>
                 ))}
               </ul>
-              <p className="mt-1.5 text-xs text-fg-subtle">Stops, meals and getting around.</p>
+              <p className="mt-1.5 text-xs text-fg-subtle">{b.byDayNote}</p>
             </div>
             {budget.byCategory.length > 0 && (
               <div>
-                <h3 className="stat-label">Stops by type</h3>
+                <h3 className="stat-label">{b.stopsByType}</h3>
                 <ul className="mt-2 space-y-1.5">
                   {budget.byCategory.map(({ category, total }) => {
                     const meta = CATEGORY[category];
@@ -469,15 +481,19 @@ export function BudgetDetails({
                     return (
                       <li key={category} className="flex items-center justify-between gap-3 tabular-nums">
                         <span className="flex items-center gap-1.5 text-fg-muted">
-                          <Icon className="size-3.5" aria-hidden /> {meta.label}
+                          <Icon className="size-3.5" aria-hidden /> {t.trip.categories[category]}
                         </span>
-                        <span>{formatMoneyRange(total, currency)}</span>
+                        <span>{formatMoneyRange(total, currency, locale)}</span>
                       </li>
                     );
                   })}
                 </ul>
                 <p className="mt-1.5 text-xs text-fg-subtle">
-                  {budget.travelers === 1 ? "For you." : budget.travelers === 2 ? "For both of you." : `For all ${budget.travelers}.`}
+                  {budget.travelers === 1
+                    ? b.forYou
+                    : budget.travelers === 2
+                      ? b.forBoth
+                      : fmt(b.forAll, { count: budget.travelers })}
                 </p>
               </div>
             )}
@@ -495,18 +511,16 @@ export function BudgetDetails({
 
       <div className="flex flex-wrap gap-2">
         <a href={`/api/trips/${tripId}/budget.csv`} className="btn btn-secondary btn-sm">
-          <Download className="size-4" aria-hidden /> Download spreadsheet
+          <Download className="size-4" aria-hidden /> {b.download}
         </a>
         <Link href={`/trips/${tripId}/budget`} className="btn btn-ghost btn-sm">
-          <Printer className="size-4" aria-hidden /> Print summary
+          <Printer className="size-4" aria-hidden /> {b.print}
         </Link>
       </div>
 
       <p className="hint">
-        Trip costs and guessed prices are typical prices estimated by Claude, not quotes: replace them with what you
-        actually pay. Getting there starts from the home airport in your profile, and visa fees use your passport
-        country.
-        {budget.ratesDate && ` Exchange rates from the European Central Bank, ${budget.ratesDate}.`}
+        {b.disclaimer}
+        {budget.ratesDate && fmt(b.rates, { date: budget.ratesDate })}
       </p>
       {statuses.map(
         (message, i) =>
@@ -537,6 +551,9 @@ function Breakdown({
   profileGaps: ProfileGaps;
   people: Person[];
 }) {
+  const { t, locale } = useT();
+  const b = t.trip.budget;
+  const bd = b.breakdown;
   const [editing, setEditing] = useState<string | null>(null);
   const [booking, setBooking] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -557,27 +574,27 @@ function Breakdown({
 
   return (
     <div>
-      <h3 className="stat-label">What&apos;s in it</h3>
+      <h3 className="stat-label">{bd.title}</h3>
       <ul className="list-panels mt-2">
-        <Row icon={Ticket} label="Stops in your plan" amount={formatMoneyRange(budget.stops, currency)}>
+        <Row icon={Ticket} label={b.stopsInPlan} amount={formatMoneyRange(budget.stops, currency, locale)}>
           <p className="text-xs text-fg-muted tabular-nums">
             {[
-              `${budget.priced} priced`,
-              budget.estimated > 0 && `${budget.estimated} estimated`,
-              `${budget.free} free`,
-              budget.unpriced > 0 && `${budget.unpriced} without a usable price`,
+              fmt(bd.priced, { count: budget.priced }),
+              budget.estimated > 0 && fmt(bd.estimated, { count: budget.estimated }),
+              fmt(bd.free, { count: budget.free }),
+              budget.unpriced > 0 && fmt(bd.unpriced, { count: budget.unpriced }),
             ]
               .filter(Boolean)
-              .join(", ")}
-            {budget.childAges.length > 0 && " · children at child prices"}
+              .join(t.common.listSep)}
+            {budget.childAges.length > 0 && bd.childPrices}
           </p>
-          <p className="text-xs text-fg-subtle">Edit a stop&apos;s price in the day plan below.</p>
+          <p className="text-xs text-fg-subtle">{bd.editInPlan}</p>
         </Row>
 
         {budget.extras.length === 0 && extrasLoading && (
           <li className="flex items-center gap-3 px-3 py-3 text-fg-muted">
             <LoaderCircle className="size-4 animate-spin" aria-hidden />
-            Estimating getting there, your stay, getting around and meals…
+            {b.estimatingList}
           </li>
         )}
 
@@ -645,7 +662,7 @@ function Breakdown({
         {editing === "new" && (
           <li className="px-3 py-3">
             <CostEditor
-              title="Add your own cost"
+              title={bd.addOwn}
               custom
               initialLabel=""
               initial={null}
@@ -662,20 +679,23 @@ function Breakdown({
         {budget.cardFee && (
           <Row
             icon={CreditCard}
-            label="Card fees"
+            label={bd.cardFees}
             muted={budget.cardFee.percent === 0}
-            amount={budget.cardFee.percent > 0 ? `≈ ${formatMoneyRange(budget.cardFee.total, currency)}` : "—"}
+            amount={budget.cardFee.percent > 0 ? `≈ ${formatMoneyRange(budget.cardFee.total, currency, locale)}` : "—"}
           >
             <p className="text-xs text-fg-muted tabular-nums">
               {budget.cardFee.percent > 0
-                ? `${budget.cardFee.percent}% on ≈ ${formatMoneyRange(budget.cardFee.foreign, currency)} paid in other currencies`
+                ? fmt(bd.cardFeeOn, {
+                    percent: budget.cardFee.percent,
+                    amount: formatMoneyRange(budget.cardFee.foreign, currency, locale),
+                  })
                 : profileGaps.cardFee
-                  ? "Many cards charge 1–3% on spending in other currencies."
-                  : "Your card has no fee on spending in other currencies."}
+                  ? bd.cardFeeTypical
+                  : bd.cardFeeNone}
             </p>
             {profileGaps.cardFee && (
               <Link href="/profile" className="link mt-1 inline-block text-xs">
-                Set your card&apos;s fee
+                {bd.setCardFee}
               </Link>
             )}
           </Row>
@@ -683,10 +703,10 @@ function Breakdown({
 
         <Row
           icon={LifeBuoy}
-          label="Buffer for surprises"
-          amount={bufferPercent > 0 ? formatMoneyRange(budget.buffer.total, currency) : "None"}
+          label={bd.buffer}
+          amount={bufferPercent > 0 ? formatMoneyRange(budget.buffer.total, currency, locale) : bd.none}
         >
-          <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Buffer percent">
+          <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label={bd.bufferPercent}>
             {BUFFERS.map((percent) => (
               <button
                 key={percent}
@@ -699,18 +719,20 @@ function Breakdown({
                   save({ type: "buffer", percent });
                 }}
               >
-                {percent === 0 ? "None" : `${percent}%`}
+                {percent === 0 ? bd.none : `${percent}%`}
               </button>
             ))}
           </div>
         </Row>
 
         <li className="flex items-baseline justify-between gap-3 bg-accent-soft px-3 py-3 text-accent-soft-fg">
-          <span className="font-semibold">Total{travelers > 1 ? ` for ${travelers}` : ""}</span>
+          <span className="font-semibold">{travelers > 1 ? fmt(bd.totalFor, { count: travelers }) : bd.total}</span>
           <span className="text-right tabular-nums">
-            <span className="font-semibold">≈ {formatMoneyRange(budget.total, currency)}</span>
+            <span className="font-semibold">≈ {formatMoneyRange(budget.total, currency, locale)}</span>
             {travelers > 1 && (
-              <span className="block text-xs text-fg-muted">≈ {formatMoneyRange(budget.perPerson, currency)} per person</span>
+              <span className="block text-xs text-fg-muted">
+                {fmt(bd.perPerson, { amount: formatMoneyRange(budget.perPerson, currency, locale) })}
+              </span>
             )}
           </span>
         </li>
@@ -718,7 +740,7 @@ function Breakdown({
 
       {editing !== "new" && (
         <button type="button" className="btn btn-ghost btn-sm mt-2" onClick={() => setEditing("new")}>
-          <Plus className="size-4" aria-hidden /> Add your own cost
+          <Plus className="size-4" aria-hidden /> {bd.addOwn}
         </button>
       )}
       {error && (
@@ -789,19 +811,22 @@ function ExtraRow({
   onReset: () => void;
   onRemove: () => void;
 }) {
+  const { t, locale } = useT();
+  const b = t.trip.budget;
+  const l = b.line;
   const estimated = line.source === "estimate";
   const booked = line.source === "booked";
   const counted = !line.off && line.basis !== null;
   const tag = line.off ? (
-    <span className="badge h-5 text-[0.6875rem]">not counted</span>
+    <span className="badge h-5 text-[0.6875rem]">{l.notCounted}</span>
   ) : booked ? (
-    <span className="badge badge-success h-5 text-[0.6875rem]">booked</span>
+    <span className="badge badge-success h-5 text-[0.6875rem]">{l.booked}</span>
   ) : estimated ? (
-    line.basis && <span className="badge h-5 text-[0.6875rem]">estimate</span>
+    line.basis && <span className="badge h-5 text-[0.6875rem]">{l.estimate}</span>
   ) : (
-    <span className="badge badge-accent h-5 text-[0.6875rem]">yours</span>
+    <span className="badge badge-accent h-5 text-[0.6875rem]">{l.yours}</span>
   );
-  const amount = line.total ? (estimated ? `≈ ${formatMoneyRange(line.total, currency)}` : formatMoneyRange(line.total, currency)) : "—";
+  const amount = line.total ? (estimated ? `≈ ${formatMoneyRange(line.total, currency, locale)}` : formatMoneyRange(line.total, currency, locale)) : "—";
   const perDay = estimated && (line.estimate?.days?.length ?? 0) > 1;
   const needsHome = line.kind === "getting_there" && estimated && !line.basis && profileGaps.homeAirport;
   const needsPassport = line.kind === "entry" && estimated && !line.basis && profileGaps.passport;
@@ -812,60 +837,60 @@ function ExtraRow({
     <Row icon={KIND_ICON[line.kind]} label={line.label} amount={amount} muted={!counted} tag={tag}>
       {counted && line.basis && (
         <p className="text-xs text-fg-muted tabular-nums">
-          {describeBasis(line.basis, estimated, travelers)}
-          {perDay && " on average"}
+          {describeBasis(line.basis, estimated, travelers, b, locale)}
+          {perDay && l.onAverage}
         </p>
       )}
       {booked && payment && (
         <p className={`mt-0.5 text-xs tabular-nums ${statusTone}`}>
-          {paymentStatus(payment)}
+          {paymentStatus(payment, t, locale)}
           {payment.confirmation && ` · #${payment.confirmation}`}
         </p>
       )}
       {line.note && (estimated || line.off) && <p className="mt-0.5 text-xs text-fg-subtle">{line.note}</p>}
       {line.basis && line.total === null && !line.off && (
-        <p className="mt-0.5 text-xs text-warning">Can&apos;t convert {line.basis.currency} right now, so it isn&apos;t added.</p>
+        <p className="mt-0.5 text-xs text-warning">{fmt(l.cantConvert, { currency: line.basis.currency })}</p>
       )}
 
       <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs">
         {booked ? (
           <button type="button" className="link" disabled={disabled} onClick={onBook}>
-            Edit booking
+            {l.editBooking}
           </button>
         ) : (
           <>
             {needsHome && (
               <Link href="/profile" className="link">
-                Set your home airport
+                {l.setHomeAirport}
               </Link>
             )}
             {needsPassport && (
               <Link href="/profile" className="link">
-                Set your passport country
+                {l.setPassport}
               </Link>
             )}
             {bookable && !line.off && (
               <button type="button" className="link" disabled={disabled} onClick={onBook}>
-                Mark as booked
+                {l.markBooked}
               </button>
             )}
             <button type="button" className="link" disabled={disabled} onClick={onEdit}>
-              {line.kind === "custom" || line.source === "you" ? "Edit" : line.basis ? "Use my own amount" : "Enter the cost"}
+              {line.kind === "custom" || line.source === "you" ? l.edit : line.basis ? l.useOwn : l.enterCost}
             </button>
             {line.kind === "custom" ? (
               <button type="button" className="link-muted" disabled={disabled} onClick={onRemove}>
-                Remove
+                {l.remove}
               </button>
             ) : (
               <>
                 {!line.off && (line.basis || line.source === "you") && (
                   <button type="button" className="link-muted" disabled={disabled} onClick={onExclude}>
-                    Don&apos;t count
+                    {l.dontCount}
                   </button>
                 )}
                 {line.source === "you" && (
                   <button type="button" className="link-muted" disabled={disabled} onClick={onReset}>
-                    {line.off ? "Count it again" : "Back to the estimate"}
+                    {line.off ? l.countAgain : l.backToEstimate}
                   </button>
                 )}
               </>
@@ -877,35 +902,32 @@ function ExtraRow({
   );
 }
 
-const LIMIT_LABEL: Record<LimitKey, string> = {
-  daily: "Daily total",
-  food: "Food & drink",
-  transport: "Transport",
-  tickets: "Tickets",
-  shopping: "Shopping",
-  stay: "Stay",
-  other: "Other",
-};
+/** The limit keys in form order. Labels: `t.trip.budget.limits.keys`. */
+const LIMIT_KEYS: LimitKey[] = ["daily", "food", "transport", "tickets", "shopping", "stay", "other"];
 
 /** "Day 2", "Days 1 and 2", "Days 1, 3 and 4". */
-function daysText(days: number[]): string {
-  if (days.length === 1) return `Day ${days[0]}`;
-  return `Days ${days.slice(0, -1).join(", ")} and ${days.at(-1)}`;
+function daysText(days: number[], b: B): string {
+  const w = b.limits;
+  if (days.length === 1) return fmt(w.oneDay, { day: days[0] });
+  return fmt(w.manyDays, { list: days.slice(0, -1).join(w.daySep), last: days.at(-1) ?? "" });
 }
 
 /** "Day 2 may go ≈ ¥3,000 over your ¥15,000 daily limit", "Food ≈ ¥4,000 over your limit", "Food spending is over its limit". */
-function limitSentence(check: LimitCheck, currency: string): string {
-  const limit = formatMoneyExact(Math.round(check.limit), currency);
+function limitSentence(check: LimitCheck, currency: string, b: B, locale: Locale): string {
+  const w = b.limits;
+  const limit = formatMoneyExact(Math.round(check.limit), currency, locale);
+  const type = w.keys[check.key];
   if (check.spent.level === "over") {
     return check.key === "daily"
-      ? `Spent over your ${limit} daily limit on ${daysText(check.spent.days).toLowerCase()}`
-      : `${LIMIT_LABEL[check.key]} spending is over your ${limit} limit`;
+      ? fmt(w.spentOverDaily, { limit, days: daysText(check.spent.days, b).toLowerCase() })
+      : fmt(w.spentOverType, { type, limit });
   }
-  const by = formatMoney(check.estimate.overBy, currency);
-  const verb = check.estimate.level === "over" ? "goes" : "may go";
-  return check.key === "daily"
-    ? `${daysText(check.estimate.days)} ${check.estimate.days.length > 1 ? verb.replace("goes", "go") : verb} up to ≈ ${by} over your ${limit} daily limit`
-    : `${LIMIT_LABEL[check.key]} ${verb} up to ≈ ${by} over your ${limit} limit`;
+  const by = formatMoney(check.estimate.overBy, currency, locale);
+  const over = check.estimate.level === "over";
+  if (check.key !== "daily") return fmt(over ? w.typeOver : w.typeMay, { type, by, limit });
+  const days = daysText(check.estimate.days, b);
+  const form = !over ? w.dailyMay : check.estimate.days.length > 1 ? w.dailyOverMany : w.dailyOverOne;
+  return fmt(form, { days, by, limit });
 }
 
 /** Ask the trip assistant to cut costs, for the whole trip, one day or one type of spending. */
@@ -922,6 +944,8 @@ function MakeCheaper({
   onOpenChange: (open: boolean) => void;
   onSend: (text: string) => void;
 }) {
+  const { t, locale } = useT();
+  const c = t.trip.budget.cheaper;
   const form = useRef<HTMLFormElement>(null);
   const [scope, setScope] = useState("trip");
   // Opened from the cost tile, the form can be below the fold.
@@ -933,17 +957,15 @@ function MakeCheaper({
   if (!open) {
     return (
       <button type="button" className="btn btn-soft btn-sm" onClick={() => setOpen(true)}>
-        <BadgePercent className="size-4" aria-hidden /> Make it cheaper
+        <BadgePercent className="size-4" aria-hidden /> {c.title}
       </button>
     );
   }
+  const types = ["food", "tickets", "transport", "shopping"] as const;
   const scopes: [string, string][] = [
-    ["trip", "the whole trip"],
-    ...Array.from({ length: days }, (_, i): [string, string] => [`day-${i + 1}`, `day ${i + 1}`]),
-    ["food", "food and drink"],
-    ["tickets", "tickets and activities"],
-    ["transport", "getting around"],
-    ["shopping", "shopping"],
+    ["trip", c.options.trip],
+    ...Array.from({ length: days }, (_, i): [string, string] => [`day-${i + 1}`, fmt(c.options.day, { day: i + 1 })]),
+    ...types.map((type): [string, string] => [type, c.options[type]]),
   ];
   return (
     <form
@@ -951,54 +973,49 @@ function MakeCheaper({
       className="panel-muted scroll-mb-6 space-y-3 px-3 py-3"
       onSubmit={(e) => {
         e.preventDefault();
-        const what = scopes.find(([key]) => key === scope)?.[1] ?? "the whole trip";
         const amount = Number(target.replace(/[,\s]/g, ""));
-        const text =
-          scope === "trip"
-            ? "Make the trip cheaper."
-            : scope.startsWith("day-")
-              ? `Make ${what} cheaper.`
-              : `Make the ${what} cheaper across the trip.`;
-        onSend(
-          `${text}${amount > 0 ? ` Aim to save about ${formatMoneyExact(amount, currency)}.` : ""} Keep the must-dos and the feel of the trip.`,
-        );
+        const type = types.find((key) => key === scope);
+        const text = type
+          ? fmt(c.msgType, { what: c.msgWhat[type] })
+          : scope.startsWith("day-")
+            ? fmt(c.msgDay, { day: scope.slice(4) })
+            : c.msgTrip;
+        const save = amount > 0 ? fmt(c.msgSave, { amount: formatMoneyExact(amount, currency, locale) }) : "";
+        onSend(`${text}${save}${c.msgKeep}`);
         setOpen(false);
         setTarget("");
       }}
     >
-      <p className="font-medium">Make it cheaper</p>
-      <p className="text-xs text-fg-muted">
-        The trip assistant swaps pricey stops for cheaper ones nearby and tells you what it saves. You can undo it in the
-        chat.
-      </p>
+      <p className="font-medium">{c.title}</p>
+      <p className="text-xs text-fg-muted">{c.lead}</p>
       <div className="flex flex-wrap gap-2">
         <label className="space-y-1">
-          <span className="label">What</span>
+          <span className="label">{c.what}</span>
           <select value={scope} onChange={(e) => setScope(e.target.value)} className="input w-auto">
             {scopes.map(([key, text]) => (
               <option key={key} value={key}>
-                {text[0].toUpperCase() + text.slice(1)}
+                {text}
               </option>
             ))}
           </select>
         </label>
         <label className="space-y-1">
-          <span className="label">Aim to save ({currency}, optional)</span>
+          <span className="label">{fmt(c.aim, { currency })}</span>
           <input
             inputMode="decimal"
             value={target}
             onChange={(e) => setTarget(e.target.value)}
-            placeholder="e.g. 10000"
+            placeholder={c.aimPlaceholder}
             className="input w-36 tabular-nums"
           />
         </label>
       </div>
       <div className="flex gap-2">
         <button type="submit" className="btn btn-primary btn-sm">
-          Ask the trip assistant
+          {c.ask}
         </button>
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(false)}>
-          Cancel
+          {t.trip.booking.cancel}
         </button>
       </div>
     </form>
@@ -1017,6 +1034,10 @@ function Limits({
   currency: string;
   homeCurrency: string;
 }) {
+  const { t, locale } = useT();
+  const b = t.trip.budget;
+  const w = b.limits;
+  const bk = t.trip.booking;
   const [adding, setAdding] = useState(false);
   const [key, setKey] = useState<LimitKey>("daily");
   const [amount, setAmount] = useState("");
@@ -1037,10 +1058,8 @@ function Limits({
 
   return (
     <div>
-      <h3 className="stat-label">Limits</h3>
-      {checks.length === 0 && !adding && (
-        <p className="mt-1 text-xs text-fg-muted">Set a daily limit, or a limit for food, tickets or shopping, to get a warning when the plan or your spending goes over.</p>
-      )}
+      <h3 className="stat-label">{w.title}</h3>
+      {checks.length === 0 && !adding && <p className="mt-1 text-xs text-fg-muted">{w.empty}</p>}
       {checks.length > 0 && (
         <ul className="mt-1">
           {checks.map((check) => {
@@ -1048,14 +1067,14 @@ function Limits({
             return (
               <li key={check.key} className="flex flex-wrap items-baseline justify-between gap-x-3 py-1.5">
                 <span>
-                  <span className="font-medium">{LIMIT_LABEL[check.key]}</span>{" "}
+                  <span className="font-medium">{w.keys[check.key]}</span>{" "}
                   <span className="text-xs text-fg-muted tabular-nums">
-                    {formatMoneyExact(check.basis.amount.max, check.basis.currency)}
-                    {check.basis.per === "person" ? " per person" : " for everyone"}
-                    {check.basis.unit === "day" ? " a day" : " for the trip"}
+                    {fmt(w.basis[check.basis.per][check.basis.unit === "day" ? "day" : "trip"], {
+                      amount: formatMoneyExact(check.basis.amount.max, check.basis.currency, locale),
+                    })}
                   </span>
                   <span className={`block text-xs ${bad ? "text-danger" : "text-success"}`}>
-                    {bad ? limitSentence(check, currency) : "The plan is within it"}
+                    {bad ? limitSentence(check, currency, b, locale) : w.within}
                   </span>
                 </span>
                 <button
@@ -1064,7 +1083,7 @@ function Limits({
                   disabled={saving}
                   onClick={() => save({ type: "limit", key: check.key, basis: null })}
                 >
-                  Remove
+                  {w.remove}
                 </button>
               </li>
             );
@@ -1077,7 +1096,7 @@ function Limits({
           onSubmit={(e) => {
             e.preventDefault();
             const value = Number(amount.replace(/[,\s]/g, ""));
-            if (!Number.isFinite(value) || value <= 0) return setError("Enter an amount above zero.");
+            if (!Number.isFinite(value) || value <= 0) return setError(w.needAmount);
             save({ type: "limit", key, basis: { amount: value, currency: code, per, unit: key === "daily" ? "day" : unit } }, () => {
               setAdding(false);
               setAmount("");
@@ -1085,52 +1104,52 @@ function Limits({
           }}
         >
           <div className="flex flex-wrap gap-2">
-            <select value={key} onChange={(e) => setKey(e.target.value as LimitKey)} aria-label="Limit for" className="input w-auto">
-              {(Object.keys(LIMIT_LABEL) as LimitKey[]).map((k) => (
+            <select value={key} onChange={(e) => setKey(e.target.value as LimitKey)} aria-label={w.limitFor} className="input w-auto">
+              {LIMIT_KEYS.map((k) => (
                 <option key={k} value={k}>
-                  {LIMIT_LABEL[k]}
+                  {w.keys[k]}
                 </option>
               ))}
             </select>
             <input
-              aria-label="Limit amount"
+              aria-label={w.limitAmount}
               inputMode="decimal"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              placeholder="Amount"
+              placeholder={bk.amount}
               className="input w-28 tabular-nums"
             />
-            <select value={code} onChange={(e) => setCode(e.target.value)} aria-label="Currency" className="input w-24">
+            <select value={code} onChange={(e) => setCode(e.target.value)} aria-label={bk.currency} className="input w-24">
               {[...new Set([currency, homeCurrency, ...CURRENCIES])].map((c) => (
                 <option key={c} value={c}>
                   {c}
                 </option>
               ))}
             </select>
-            <select value={per} onChange={(e) => setPer(e.target.value as CostBasis["per"])} aria-label="Who it's for" className="input w-auto">
-              <option value="group">for everyone</option>
-              <option value="person">per person</option>
+            <select value={per} onChange={(e) => setPer(e.target.value as CostBasis["per"])} aria-label={bk.whoFor} className="input w-auto">
+              <option value="group">{bk.forEveryone}</option>
+              <option value="person">{bk.perPerson}</option>
             </select>
             {key !== "daily" && (
-              <select value={unit} onChange={(e) => setUnit(e.target.value as CostUnit)} aria-label="How often" className="input w-auto">
-                <option value="day">a day</option>
-                <option value="trip">for the trip</option>
+              <select value={unit} onChange={(e) => setUnit(e.target.value as CostUnit)} aria-label={bk.howOften} className="input w-auto">
+                <option value="day">{w.aDay}</option>
+                <option value="trip">{w.forTrip}</option>
               </select>
             )}
           </div>
           <div className="flex gap-2">
             <button type="submit" disabled={saving} className="btn btn-primary btn-sm">
               {saving && <LoaderCircle className="size-4 animate-spin" aria-hidden />}
-              Set limit
+              {w.set}
             </button>
             <button type="button" disabled={saving} className="btn btn-ghost btn-sm" onClick={() => setAdding(false)}>
-              Cancel
+              {bk.cancel}
             </button>
           </div>
         </form>
       ) : (
         <button type="button" className="btn btn-ghost btn-sm mt-1" onClick={() => setAdding(true)}>
-          <Plus className="size-4" aria-hidden /> Add a limit
+          <Plus className="size-4" aria-hidden /> {w.add}
         </button>
       )}
       {error && (
@@ -1144,6 +1163,9 @@ function Limits({
 
 /** What's booked and paid, what's due and when, and what isn't booked yet. */
 function Payments({ budget, currency, stopNames }: { budget: BudgetSummary; currency: string; stopNames: Record<string, string> }) {
+  const { t, locale } = useT();
+  const b = t.trip.budget;
+  const w = b.payments;
   const { payments } = budget;
   const items = payments.items.filter((i) => !i.removed);
   const overdue = items.filter((i) => i.status === "overdue");
@@ -1158,51 +1180,50 @@ function Payments({ budget, currency, stopNames }: { budget: BudgetSummary; curr
       <span className="min-w-0">
         <span className="font-medium">{name(item)}</span>
         <span className={`block text-xs ${item.status === "overdue" ? "text-danger" : "text-fg-muted"}`}>
-          {paymentStatus(item)}
-          {item.method && ` · ${item.method}`}
+          {paymentStatus(item, t, locale)}
+          {item.method && ` · ${t.trip.booking[item.method]}`}
           {item.confirmation && ` · #${item.confirmation}`}
         </span>
       </span>
-      <span className="shrink-0 tabular-nums">{formatMoneyExact(item.total, item.basis.currency)}</span>
+      <span className="shrink-0 tabular-nums">{formatMoneyExact(item.total, item.basis.currency, locale)}</span>
     </li>
   );
 
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Stat label="Trip total" value={`≈ ${formatMoneyRange(budget.total, currency)}`} />
-        <Stat label="Booked" value={formatMoney(payments.booked, currency)} />
-        <Stat label="Paid so far" value={formatMoney(payments.paid, currency)} />
-        <Stat label="Still to pay" value={`≈ ${formatMoneyRange(payments.toPay, currency)}`} />
+        <Stat label={w.tripTotal} value={`≈ ${formatMoneyRange(budget.total, currency, locale)}`} />
+        <Stat label={w.booked} value={formatMoney(payments.booked, currency, locale)} />
+        <Stat label={w.paidSoFar} value={formatMoney(payments.paid, currency, locale)} />
+        <Stat label={w.stillToPay} value={`≈ ${formatMoneyRange(payments.toPay, currency, locale)}`} />
       </div>
 
       {items.length === 0 && (
         <p className="text-fg-muted">
-          Nothing booked yet. Use <span className="font-medium">Mark as booked</span> on a cost in the Estimate tab, or on
-          a stop in the day plan, to track what you&apos;ve paid and what&apos;s due.
+          <Fmt template={w.nothing} vars={{ action: <span className="font-medium">{b.line.markBooked}</span> }} />
         </p>
       )}
 
       {overdue.length > 0 && (
-        <Group title="Overdue" tone="text-danger">
+        <Group title={w.overdue} tone="text-danger">
           {overdue.map(row)}
         </Group>
       )}
-      {beforeTrip.length > 0 && <Group title="Before you go">{beforeTrip.map(row)}</Group>}
+      {beforeTrip.length > 0 && <Group title={w.beforeYouGo}>{beforeTrip.map(row)}</Group>}
 
-      <Group title="During the trip">
+      <Group title={w.during}>
         {budget.byDay.map(({ dayNumber }) => {
           const dues = due.filter((i) => i.dayNumber === dayNumber);
           const daily = payments.dayToDay.find((d) => d.dayNumber === dayNumber)?.total;
           return (
             <li key={dayNumber} className="py-1.5">
-              <p className="stat-label">Day {dayNumber}</p>
+              <p className="stat-label">{fmt(b.day, { day: dayNumber })}</p>
               <ul>
                 {dues.map(row)}
                 {daily && daily.max > 0 && (
                   <li className="flex items-baseline justify-between gap-3 py-1 text-fg-muted">
-                    <span>Day-to-day spending (stops, meals, getting around)</span>
-                    <span className="shrink-0 tabular-nums">≈ {formatMoneyRange(daily, currency)}</span>
+                    <span>{w.dayToDay}</span>
+                    <span className="shrink-0 tabular-nums">≈ {formatMoneyRange(daily, currency, locale)}</span>
                   </li>
                 )}
               </ul>
@@ -1212,22 +1233,22 @@ function Payments({ budget, currency, stopNames }: { budget: BudgetSummary; curr
       </Group>
 
       {payments.notBooked.length > 0 && (
-        <Group title="Not booked yet">
+        <Group title={w.notBooked}>
           {payments.notBooked.map((entry) => (
             <li key={entry.key} className="flex items-baseline justify-between gap-3 py-1.5">
               <span>{entry.label}</span>
-              <span className="shrink-0 tabular-nums text-fg-muted">≈ {formatMoneyRange(entry.total, currency)}</span>
+              <span className="shrink-0 tabular-nums text-fg-muted">≈ {formatMoneyRange(entry.total, currency, locale)}</span>
             </li>
           ))}
         </Group>
       )}
 
-      {paid.length > 0 && <Group title="Paid">{paid.map(row)}</Group>}
+      {paid.length > 0 && <Group title={w.paid}>{paid.map(row)}</Group>}
 
       {removed.length > 0 && (
-        <Group title="Bookings for stops no longer in the plan">
+        <Group title={w.removed}>
           {removed.map(row)}
-          <li className="py-1 text-xs text-fg-subtle">Still counted in the total, since the money is spent.</li>
+          <li className="py-1 text-xs text-fg-subtle">{w.removedNote}</li>
         </Group>
       )}
     </div>
@@ -1250,10 +1271,14 @@ function SpendingView({
   onAdd: () => void;
   onEdit: (expense: Expense) => void;
 }) {
+  const { t, locale } = useT();
+  const b = t.trip.budget;
+  const w = b.spending;
   const { currency } = spending;
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
-  const name = (id: string) => spending.people.find((p) => p.id === id)?.name ?? "Former traveller";
+  const name = (id: string) => spending.people.find((p) => p.id === id)?.name ?? w.formerTraveller;
+  const actual = (amount: number, code: string) => formatMoneyExact(Math.round(amount), code, locale);
   const adults = spending.people.filter((p) => !p.child);
   const over = spending.spent > budget.total.max;
   const home = budget.home;
@@ -1266,7 +1291,7 @@ function SpendingView({
         id: null,
         kind: "settlement",
         dayNumber: null,
-        label: `${name(transfer.from)} paid ${name(transfer.to)}`,
+        label: fmt(w.settleLabel, { from: name(transfer.from), to: name(transfer.to) }),
         category: "other",
         amount: Math.round(transfer.amount * 100) / 100,
         currency,
@@ -1287,21 +1312,23 @@ function SpendingView({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-lg font-bold tabular-nums">
-            Spent {actual(spending.spent, currency)}
-            <span className="text-sm font-normal text-fg-muted"> of ≈ {formatMoneyRange(budget.total, currency)}</span>
+            {fmt(w.spent, { amount: actual(spending.spent, currency) })}
+            <span className="text-sm font-normal text-fg-muted">
+              {fmt(w.ofEstimate, { amount: formatMoneyRange(budget.total, currency, locale) })}
+            </span>
           </p>
           <p className="text-xs text-fg-subtle tabular-nums">
             {home && `≈ ${actual(spending.spent * home.rate, home.currency)} · `}
-            Logged spending plus what&apos;s paid on bookings
+            {w.logged}
           </p>
         </div>
         {spending.spent > 0 && (
-          <span className={`badge ${over ? "badge-danger" : "badge-success"}`}>{over ? "Over the estimate" : "Within the estimate"}</span>
+          <span className={`badge ${over ? "badge-danger" : "badge-success"}`}>{over ? w.overEstimate : w.withinEstimate}</span>
         )}
       </div>
 
       <button type="button" className="btn btn-primary btn-sm" onClick={onAdd}>
-        <Plus className="size-4" aria-hidden /> Add spending
+        <Plus className="size-4" aria-hidden /> {w.add}
       </button>
 
       {spending.limits.length > 0 && (
@@ -1312,8 +1339,13 @@ function SpendingView({
               className={`text-sm tabular-nums ${check.spent.level === "over" ? "text-danger" : "text-fg-muted"}`}
             >
               {check.key === "daily"
-                ? `Daily limit ${actual(check.limit, currency)}: most spent in a day ${actual(check.spent.amount, currency)}${check.spent.days.length ? ` (over on day ${check.spent.days.join(", ")})` : ""}`
-                : `${LIMIT_LABEL[check.key]} so far: ${actual(check.spent.amount, currency)} of your ${actual(check.limit, currency)} limit`}
+                ? fmt(w.dailyLimit, { limit: actual(check.limit, currency), amount: actual(check.spent.amount, currency) }) +
+                  (check.spent.days.length ? fmt(w.overOnDays, { days: check.spent.days.join(b.limits.daySep) }) : "")
+                : fmt(w.typeSoFar, {
+                    type: b.limits.keys[check.key],
+                    amount: actual(check.spent.amount, currency),
+                    limit: actual(check.limit, currency),
+                  })}
             </li>
           ))}
         </ul>
@@ -1321,21 +1353,21 @@ function SpendingView({
 
       <div className="grid gap-5 sm:grid-cols-2">
         <div>
-          <h3 className="stat-label">By day</h3>
+          <h3 className="stat-label">{w.byDay}</h3>
           <ul className="mt-2 space-y-2">
             {spending.beforeTrip > 0 && (
               <li className="flex justify-between gap-3 tabular-nums">
-                <span className="text-fg-muted">Before the trip</span>
+                <span className="text-fg-muted">{w.beforeTrip}</span>
                 <span>{actual(spending.beforeTrip, currency)}</span>
               </li>
             )}
             {spending.byDay.map((day) => (
               <li key={day.dayNumber}>
                 <div className="flex justify-between gap-3 tabular-nums">
-                  <span className="text-fg-muted">Day {day.dayNumber}</span>
+                  <span className="text-fg-muted">{fmt(b.day, { day: day.dayNumber })}</span>
                   <span>
                     {actual(day.spent, currency)}
-                    <span className="text-xs text-fg-subtle"> / ≈ {formatMoneyRange(day.estimate, currency)}</span>
+                    <span className="text-xs text-fg-subtle"> / ≈ {formatMoneyRange(day.estimate, currency, locale)}</span>
                   </span>
                 </div>
                 <Meter value={day.spent} max={day.estimate.max} />
@@ -1344,15 +1376,15 @@ function SpendingView({
           </ul>
         </div>
         <div>
-          <h3 className="stat-label">By type</h3>
+          <h3 className="stat-label">{w.byType}</h3>
           <ul className="mt-2 space-y-2">
             {spending.byCategory.map((entry) => (
               <li key={entry.category}>
                 <div className="flex justify-between gap-3 tabular-nums">
-                  <span className="text-fg-muted">{EXPENSE_LABEL[entry.category]}</span>
+                  <span className="text-fg-muted">{t.trip.expense.categories[entry.category]}</span>
                   <span>
                     {actual(entry.spent, currency)}
-                    <span className="text-xs text-fg-subtle"> / ≈ {formatMoneyRange(entry.estimate, currency)}</span>
+                    <span className="text-xs text-fg-subtle"> / ≈ {formatMoneyRange(entry.estimate, currency, locale)}</span>
                   </span>
                 </div>
                 <Meter value={entry.spent} max={entry.estimate.max} />
@@ -1364,19 +1396,19 @@ function SpendingView({
 
       {adults.length > 1 && (
         <div>
-          <h3 className="stat-label">Split</h3>
+          <h3 className="stat-label">{w.split}</h3>
           <ul className="mt-2">
-            {spending.balances.map((b) => (
-              <li key={b.personId} className="flex flex-wrap items-baseline justify-between gap-x-3 py-1.5 tabular-nums">
-                <span className="font-medium">{name(b.personId)}</span>
+            {spending.balances.map((row) => (
+              <li key={row.personId} className="flex flex-wrap items-baseline justify-between gap-x-3 py-1.5 tabular-nums">
+                <span className="font-medium">{name(row.personId)}</span>
                 <span className="text-xs text-fg-muted">
-                  paid {actual(b.paid, currency)} · share {actual(b.share, currency)} ·{" "}
-                  <span className={b.balance > 0.5 ? "text-success" : b.balance < -0.5 ? "text-danger" : ""}>
-                    {b.balance > 0.5
-                      ? `owed ${actual(b.balance, currency)}`
-                      : b.balance < -0.5
-                        ? `owes ${actual(-b.balance, currency)}`
-                        : "square"}
+                  {fmt(w.paidShare, { paid: actual(row.paid, currency), share: actual(row.share, currency) })}
+                  <span className={row.balance > 0.5 ? "text-success" : row.balance < -0.5 ? "text-danger" : ""}>
+                    {row.balance > 0.5
+                      ? fmt(w.owed, { amount: actual(row.balance, currency) })
+                      : row.balance < -0.5
+                        ? fmt(w.owes, { amount: actual(-row.balance, currency) })
+                        : w.square}
                   </span>
                 </span>
               </li>
@@ -1384,25 +1416,31 @@ function SpendingView({
           </ul>
           {spending.transfers.length > 0 ? (
             <ul className="mt-3 space-y-2">
-              {spending.transfers.map((t) => (
-                <li key={`${t.from}-${t.to}`} className="panel-muted flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+              {spending.transfers.map((transfer) => (
+                <li
+                  key={`${transfer.from}-${transfer.to}`}
+                  className="panel-muted flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+                >
                   <span>
-                    <span className="font-medium">{name(t.from)}</span> pays{" "}
-                    <span className="font-medium">{name(t.to)}</span>{" "}
-                    <span className="tabular-nums">{formatMoneyExact(Math.round(t.amount), currency)}</span>
+                    <Fmt
+                      template={w.pays}
+                      vars={{
+                        from: <span className="font-medium">{name(transfer.from)}</span>,
+                        to: <span className="font-medium">{name(transfer.to)}</span>,
+                        amount: <span className="tabular-nums">{actual(transfer.amount, currency)}</span>,
+                      }}
+                    />
                   </span>
-                  <button type="button" className="btn btn-soft btn-sm" disabled={saving} onClick={() => settle(t)}>
-                    Mark as settled
+                  <button type="button" className="btn btn-soft btn-sm" disabled={saving} onClick={() => settle(transfer)}>
+                    {w.markSettled}
                   </button>
                 </li>
               ))}
             </ul>
           ) : (
-            spending.expenses.length > 0 && <p className="mt-2 text-sm text-fg-muted">Everyone&apos;s square.</p>
+            spending.expenses.length > 0 && <p className="mt-2 text-sm text-fg-muted">{w.allSquare}</p>
           )}
-          <p className="mt-2 text-xs text-fg-subtle">
-            Converted to {currency} at European Central Bank rates. The app only tracks who owes whom; no money moves.
-          </p>
+          <p className="mt-2 text-xs text-fg-subtle">{fmt(w.converted, { currency })}</p>
           {error && (
             <p role="alert" className="mt-1 text-xs text-danger">
               {error}
@@ -1412,17 +1450,18 @@ function SpendingView({
       )}
 
       <div>
-        <h3 className="stat-label">Log</h3>
+        <h3 className="stat-label">{w.log}</h3>
         {spending.expenses.length === 0 ? (
           <p className="mt-1 text-fg-muted">
-            Nothing logged yet. Add what you spend as you go, or use <span className="font-medium">Log spending</span> on a
-            stop.
+            <Fmt template={w.nothing} vars={{ action: <span className="font-medium">{w.logSpending}</span> }} />
           </p>
         ) : (
           groups.map((dayNumber) => (
             <div key={dayNumber ?? "before"} className="mt-2">
               <p className="text-xs font-semibold text-fg-subtle">
-                {dayNumber === null ? "Before the trip" : `Day ${dayNumber}${days.get(dayNumber) ? "" : " (no longer in the plan)"}`}
+                {dayNumber === null
+                  ? w.beforeTrip
+                  : `${fmt(b.day, { day: dayNumber })}${days.get(dayNumber) ? "" : w.dayGone}`}
               </p>
               <ul>
                 {spending.expenses
@@ -1440,19 +1479,21 @@ function SpendingView({
                             <span className="font-medium">{e.label}</span>
                             <span className="block text-xs text-fg-muted">
                               {e.kind === "settlement"
-                                ? "Settle-up"
+                                ? w.settleUp
                                 : [
-                                    EXPENSE_LABEL[e.category],
+                                    t.trip.expense.categories[e.category],
                                     e.activityId && stopNames[e.activityId],
-                                    adults.length > 1 && `${name(e.paidBy)} paid`,
-                                    adults.length > 1 && forWhom.length < adults.length && `for ${forWhom.map(name).join(", ")}`,
-                                    e.method,
+                                    adults.length > 1 && fmt(w.paidBy, { name: name(e.paidBy) }),
+                                    adults.length > 1 &&
+                                      forWhom.length < adults.length &&
+                                      fmt(w.forWhom, { names: forWhom.map(name).join(t.common.listSep) }),
+                                    e.method && t.trip.booking[e.method],
                                   ]
                                     .filter(Boolean)
                                     .join(" · ")}
                             </span>
                           </span>
-                          <span className="shrink-0 tabular-nums">{formatMoneyExact(e.amount, e.currency)}</span>
+                          <span className="shrink-0 tabular-nums">{formatMoneyExact(e.amount, e.currency, locale)}</span>
                         </button>
                       </li>
                     );
@@ -1462,19 +1503,11 @@ function SpendingView({
           ))
         )}
         {spending.unconverted > 0 && (
-          <p className="mt-2 text-xs text-warning">
-            {spending.unconverted} entr{spending.unconverted === 1 ? "y" : "ies"} in a currency that can&apos;t be converted
-            right now, so left out of the sums.
-          </p>
+          <p className="mt-2 text-xs text-warning">{plural(locale, w.unconverted, spending.unconverted)}</p>
         )}
       </div>
     </div>
   );
-}
-
-/** Real spending, shown to the unit rather than rounded like an estimate. */
-function actual(amount: number, currency: string): string {
-  return formatMoneyExact(Math.round(amount), currency);
 }
 
 function Meter({ value, max }: { value: number; max: number }) {
@@ -1489,11 +1522,14 @@ function Meter({ value, max }: { value: number; max: number }) {
 
 /** How much cash to bring, by day: stops usually paid in cash and the cash share of daily spending. */
 function CashView({ budget, currency, stopNames }: { budget: BudgetSummary; currency: string; stopNames: Record<string, string> }) {
+  const { t, locale } = useT();
+  const b = t.trip.budget;
+  const w = b.cash;
   const { cash } = budget;
   if (cash.total.max <= 0) {
     return (
       <p className="text-fg-muted">
-        Nothing in this plan is usually paid in cash.
+        {w.none}
         {cash.tip && ` ${cash.tip}`}
       </p>
     );
@@ -1505,28 +1541,31 @@ function CashView({ budget, currency, stopNames }: { budget: BudgetSummary; curr
           <Banknote className="size-5" aria-hidden />
         </span>
         <div>
-          <p className="text-lg font-bold tabular-nums">Bring ≈ {formatMoneyRange(cash.total, currency)} in cash</p>
+          <p className="text-lg font-bold tabular-nums">{fmt(w.bring, { amount: formatMoneyRange(cash.total, currency, locale) })}</p>
           <p className="text-xs text-fg-muted">
-            {budget.travelers === 1 ? "For you" : budget.travelers === 2 ? "For both of you" : `For all ${budget.travelers} of you`},
-            over the whole trip.
+            {budget.travelers === 1
+              ? w.forYou
+              : budget.travelers === 2
+                ? w.forBoth
+                : fmt(w.forAll, { count: budget.travelers })}
           </p>
         </div>
       </div>
       <ul className="space-y-1.5">
         {cash.byDay.map((day) => (
           <li key={day.dayNumber} className="flex justify-between gap-3 tabular-nums">
-            <span className="text-fg-muted">Day {day.dayNumber}</span>
-            <span>{day.total.max > 0 ? `≈ ${formatMoneyRange(day.total, currency)}` : "—"}</span>
+            <span className="text-fg-muted">{fmt(b.day, { day: day.dayNumber })}</span>
+            <span>{day.total.max > 0 ? `≈ ${formatMoneyRange(day.total, currency, locale)}` : "—"}</span>
           </li>
         ))}
       </ul>
       {cash.stops.length > 0 && (
         <p className="text-sm">
-          <span className="font-medium">Usually cash only: </span>
+          <span className="font-medium">{w.cashOnly}</span>
           {cash.stops
             .map((id) => stopNames[id])
             .filter(Boolean)
-            .join(", ")}
+            .join(t.common.listSep)}
         </p>
       )}
       {cash.tip && (
@@ -1535,10 +1574,7 @@ function CashView({ budget, currency, stopNames }: { budget: BudgetSummary; curr
           {cash.tip}
         </p>
       )}
-      <p className="text-xs text-fg-subtle">
-        Counts cash-only stops, the usual cash share of meals, getting around and tips there, and cash bookings still to
-        pay on the trip.
-      </p>
+      <p className="text-xs text-fg-subtle">{w.note}</p>
     </div>
   );
 }
@@ -1573,20 +1609,25 @@ function Travelers({
   childAges: number[];
   names: string[];
 }) {
+  const { t, locale } = useT();
+  const w = t.trip.budget.travelers;
   const [editing, setEditing] = useState(false);
   const [adults, setAdults] = useState(Math.max(1, travelers - childAges.length));
-  const custom = (list: string[]) => list.map((n, i) => (n === (i === 0 ? "You" : `Traveller ${i + 1}`) ? "" : n));
+  // Unnamed travelers get a default name on the server ("You", "Traveller 2"); those aren't
+  // the traveler's own, so the form shows them as empty.
+  const placeholder = (i: number) => (i === 0 ? w.you : fmt(w.traveller, { n: i + 1 }));
+  const isDefault = (n: string, i: number) => n === placeholder(i) || n === (i === 0 ? "You" : `Traveller ${i + 1}`);
+  const custom = (list: string[]) => list.map((n, i) => (isDefault(n, i) ? "" : n));
   const [nameList, setNameList] = useState(() => custom(names));
   const [ages, setAges] = useState(childAges);
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
 
   const summary = [
-    names.some((n, i) => n !== (i === 0 ? "You" : `Traveller ${i + 1}`))
-      ? names.join(", ")
-      : `${travelers - childAges.length} adult${travelers - childAges.length === 1 ? "" : "s"}`,
-    childAges.length > 0 &&
-      `${childAges.length === 1 ? "1 child" : `${childAges.length} children`} (${childAges.length === 1 ? "age" : "ages"} ${childAges.join(", ")})`,
+    names.some((n, i) => !isDefault(n, i))
+      ? names.join(t.common.listSep)
+      : plural(locale, t.trips.adults, travelers - childAges.length),
+    childAges.length > 0 && plural(locale, w.children, childAges.length, { ages: childAges.join(t.common.listSep) }),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -1596,11 +1637,11 @@ function Travelers({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <Users className="size-4 text-fg-muted" aria-hidden />
         <span>
-          <span className="stat-label mr-2">Who&apos;s going</span>
+          <span className="stat-label mr-2">{w.whosGoing}</span>
           {summary}
         </span>
         <button type="button" className="link text-xs" onClick={() => setEditing(true)}>
-          {childAges.length ? "Edit" : "Edit or add children"}
+          {childAges.length ? w.edit : w.editOrAdd}
         </button>
       </div>
     );
@@ -1623,9 +1664,9 @@ function Travelers({
         });
       }}
     >
-      <p className="font-medium">Who&apos;s going</p>
+      <p className="font-medium">{w.whosGoing}</p>
       <label className="flex items-center gap-3">
-        <span className="w-20 text-fg-muted">Adults</span>
+        <span className="w-20 text-fg-muted">{w.adults}</span>
         <input
           type="number"
           min={1}
@@ -1636,38 +1677,38 @@ function Travelers({
         />
       </label>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="w-20 text-fg-muted">Names</span>
+        <span className="w-20 text-fg-muted">{w.names}</span>
         {Array.from({ length: adults }, (_, i) => (
           <input
             key={i}
-            aria-label={`Name of adult ${i + 1}`}
+            aria-label={fmt(w.nameOf, { n: i + 1 })}
             value={nameList[i] ?? ""}
             onChange={(e) => setNameList(Array.from({ length: adults }, (_, j) => (j === i ? e.target.value : (nameList[j] ?? ""))))}
-            placeholder={i === 0 ? "You" : `Traveller ${i + 1}`}
+            placeholder={placeholder(i)}
             maxLength={40}
             className="input w-32"
           />
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="w-20 text-fg-muted">Children</span>
+        <span className="w-20 text-fg-muted">{w.childrenLabel}</span>
         {ages.map((age, i) => (
           <span key={i} className="flex items-center gap-1">
             <select
-              aria-label={`Age of child ${i + 1}`}
+              aria-label={fmt(w.ageOf, { n: i + 1 })}
               value={age}
               onChange={(e) => setAges(ages.map((a, j) => (j === i ? Number(e.target.value) : a)))}
               className="input w-auto"
             >
               {Array.from({ length: 18 }, (_, n) => (
                 <option key={n} value={n}>
-                  {n === 0 ? "under 1" : `${n} yr${n === 1 ? "" : "s"}`}
+                  {n === 0 ? w.under1 : plural(locale, w.years, n)}
                 </option>
               ))}
             </select>
             <button
               type="button"
-              aria-label={`Remove child ${i + 1}`}
+              aria-label={fmt(w.removeChild, { n: i + 1 })}
               onClick={() => setAges(ages.filter((_, j) => j !== i))}
               className="rounded-full p-1 text-fg-subtle hover:bg-surface hover:text-fg"
             >
@@ -1677,14 +1718,14 @@ function Travelers({
         ))}
         {ages.length < 10 && (
           <button type="button" className="btn btn-soft btn-sm" onClick={() => setAges([...ages, 8])}>
-            <Plus className="size-3.5" aria-hidden /> Add a child
+            <Plus className="size-3.5" aria-hidden /> {w.addChild}
           </button>
         )}
       </div>
       <div className="flex gap-2">
         <button type="submit" disabled={saving} className="btn btn-primary btn-sm">
           {saving && <LoaderCircle className="size-4 animate-spin" aria-hidden />}
-          Save
+          {w.save}
         </button>
         <button
           type="button"
@@ -1697,10 +1738,10 @@ function Travelers({
           }}
           className="btn btn-ghost btn-sm"
         >
-          Cancel
+          {w.cancel}
         </button>
       </div>
-      <p className="text-xs text-fg-subtle">Changing who&apos;s going re-estimates the trip costs.</p>
+      <p className="text-xs text-fg-subtle">{w.reestimate}</p>
       {error && (
         <p role="alert" className="text-xs text-danger">
           {error}
@@ -1737,6 +1778,9 @@ function CostEditor({
   onSave: (label: string, basis: BasisInput) => void;
   onCancel: () => void;
 }) {
+  const { t } = useT();
+  const w = t.trip.budget.editor;
+  const bk = t.trip.booking;
   const start = initial ?? fallback;
   const [label, setLabel] = useState(initialLabel);
   const [amount, setAmount] = useState(initial ? String(initial.amount.max) : "");
@@ -1751,8 +1795,8 @@ function CostEditor({
       onSubmit={(e) => {
         e.preventDefault();
         const value = Number(amount.replace(/[,\s]/g, ""));
-        if (custom && !label.trim()) return setError("Give it a name.");
-        if (!amount.trim() || !Number.isFinite(value) || value < 0) return setError("Enter an amount.");
+        if (custom && !label.trim()) return setError(w.needName);
+        if (!amount.trim() || !Number.isFinite(value) || value < 0) return setError(w.needAmount);
         setError(null);
         onSave(label.trim(), { amount: value, currency: code, per, unit });
       }}
@@ -1760,25 +1804,25 @@ function CostEditor({
       <p className="font-medium">{title}</p>
       {custom && (
         <input
-          aria-label="What it's for"
+          aria-label={w.whatFor}
           value={label}
           onChange={(e) => setLabel(e.target.value)}
-          placeholder="What is it? e.g. Spa, souvenirs, travel insurance"
+          placeholder={w.whatPlaceholder}
           maxLength={80}
           className="input w-full"
         />
       )}
       <div className="flex flex-wrap gap-2">
         <input
-          aria-label="Amount"
+          aria-label={bk.amount}
           inputMode="decimal"
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
-          placeholder={fallback ? `e.g. ${Math.round(fallback.amount.max)}` : "Amount"}
+          placeholder={fallback ? fmt(w.eg, { amount: Math.round(fallback.amount.max) }) : bk.amount}
           className="input w-32 tabular-nums"
           autoFocus
         />
-        <select value={code} onChange={(e) => setCode(e.target.value)} aria-label="Currency" className="input w-24">
+        <select value={code} onChange={(e) => setCode(e.target.value)} aria-label={bk.currency} className="input w-24">
           {CURRENCIES.map((c) => (
             <option key={c} value={c}>
               {c}
@@ -1788,25 +1832,25 @@ function CostEditor({
         <select
           value={per}
           onChange={(e) => setPer(e.target.value as CostBasis["per"])}
-          aria-label="Who it's for"
+          aria-label={bk.whoFor}
           className="input w-auto"
         >
-          <option value="person">per person</option>
-          <option value="group">for everyone</option>
+          <option value="person">{bk.perPerson}</option>
+          <option value="group">{bk.forEveryone}</option>
         </select>
-        <select value={unit} onChange={(e) => setUnit(e.target.value as CostUnit)} aria-label="How often" className="input w-auto">
-          <option value="trip">whole trip</option>
-          <option value="day">each day</option>
-          <option value="night">each night</option>
+        <select value={unit} onChange={(e) => setUnit(e.target.value as CostUnit)} aria-label={bk.howOften} className="input w-auto">
+          <option value="trip">{bk.wholeTrip}</option>
+          <option value="day">{bk.eachDay}</option>
+          <option value="night">{bk.eachNight}</option>
         </select>
       </div>
       <div className="flex gap-2">
         <button type="submit" disabled={saving} className="btn btn-primary btn-sm">
           {saving && <LoaderCircle className="size-4 animate-spin" aria-hidden />}
-          Save
+          {t.trip.budget.travelers.save}
         </button>
         <button type="button" disabled={saving} onClick={onCancel} className="btn btn-ghost btn-sm">
-          Cancel
+          {bk.cancel}
         </button>
       </div>
       {error && (
@@ -1833,6 +1877,8 @@ function BudgetBar({
   /** A shorter caption, for the tile (the total is right above it). */
   compact?: boolean;
 }) {
+  const { t, locale } = useT();
+  const w = t.trip.budget.bar;
   const scale = Math.max(target, total.max) * 1.08 || 1;
   const pct = (value: number) => `${Math.min(100, (value / scale) * 100)}%`;
   const left = target - total.max;
@@ -1848,12 +1894,12 @@ function BudgetBar({
       </div>
       <p className="mt-2 text-xs text-fg-muted tabular-nums">
         {compact
-          ? `Your budget ${formatMoney(target, currency)}`
-          : `Trip ≈ ${formatMoneyRange(total, currency)} against your ${formatMoney(target, currency)}`}
+          ? fmt(w.yourBudget, { amount: formatMoney(target, currency, locale) })
+          : fmt(w.against, { total: formatMoneyRange(total, currency, locale), target: formatMoney(target, currency, locale) })}
         {left >= 0
-          ? ` · about ${formatMoney(left, currency)} to spare${compact ? "" : " at the high end"}`
+          ? fmt(compact ? w.toSpare : w.toSpareHigh, { amount: formatMoney(left, currency, locale) })
           : compact
-            ? ` · up to ${formatMoney(-left, currency)} over`
+            ? fmt(w.upToOver, { amount: formatMoney(-left, currency, locale) })
             : ""}
       </p>
     </div>
@@ -1871,6 +1917,8 @@ function BudgetForm({
   travelers: number;
   defaultCurrency: string;
 }) {
+  const { t } = useT();
+  const w = t.trip.budget.form;
   const [amount, setAmount] = useState(target ? String(target.amount) : "");
   const [currency, setCurrency] = useState(defaultCurrency);
   const [error, setError] = useState<string | null>(null);
@@ -1892,14 +1940,14 @@ function BudgetForm({
         e.preventDefault();
         const value = Number(amount.replace(/[,\s]/g, ""));
         if (!Number.isFinite(value) || value <= 0) {
-          setError("Enter an amount above zero.");
+          setError(w.needAmount);
           return;
         }
         save(value);
       }}
     >
       <label htmlFor="trip-budget" className="label">
-        Budget for the whole trip{travelers > 1 ? ` (all ${travelers} travelers)` : ""}
+        {travelers > 1 ? fmt(w.labelAll, { count: travelers }) : w.label}
       </label>
       <div className="flex flex-wrap gap-2">
         <input
@@ -1907,13 +1955,13 @@ function BudgetForm({
           inputMode="decimal"
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
-          placeholder="e.g. 3000"
+          placeholder={w.placeholder}
           className="input w-36 tabular-nums"
         />
         <select
           value={currency}
           onChange={(e) => setCurrency(e.target.value)}
-          aria-label="Currency"
+          aria-label={t.trip.booking.currency}
           className="input w-24"
         >
           {CURRENCIES.map((code) => (
@@ -1924,11 +1972,11 @@ function BudgetForm({
         </select>
         <button type="submit" disabled={saving} className="btn btn-primary">
           {saving && <LoaderCircle className="size-4 animate-spin" aria-hidden />}
-          {target ? "Update" : "Set budget"}
+          {target ? w.update : w.set}
         </button>
         {target && (
           <button type="button" disabled={saving} onClick={() => save(null)} className="btn btn-ghost">
-            Remove
+            {w.remove}
           </button>
         )}
       </div>

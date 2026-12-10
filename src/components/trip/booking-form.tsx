@@ -3,7 +3,8 @@
 import { LoaderCircle } from "lucide-react";
 import { useState, useTransition } from "react";
 
-import { formatDayMonth } from "@/lib/dates";
+import { useT } from "@/i18n/client";
+import { fmt } from "@/i18n/format";
 import { formatMoneyExact } from "@/lib/money";
 import { removeBooking, saveBooking } from "@/lib/trips/actions";
 import {
@@ -13,30 +14,12 @@ import {
   CURRENCIES,
   type PaidStatus,
   type PayAt,
-  type PaymentItem,
   type PayMethod,
   type Person,
 } from "@/lib/trips/types";
 
-export const PAY_AT_LABEL: Record<PayAt, string> = {
-  online: "online",
-  at_checkin: "at check-in",
-  on_arrival: "on arrival",
-  at_place: "at the place",
-};
-
-/** "9 Apr" from "2027-04-09". */
-export function shortDate(iso: string): string {
-  return formatDayMonth(iso);
-}
-
-/** "Paid ✓", "¥23,000 due 9 Apr at check-in", "Overdue: €40 due 2 Mar". */
-export function paymentStatus(item: PaymentItem): string {
-  if (item.status === "paid") return "Paid ✓";
-  const when = [item.dueDate && shortDate(item.dueDate), item.payAt && PAY_AT_LABEL[item.payAt]].filter(Boolean).join(" ");
-  const text = `${formatMoneyExact(item.remaining, item.basis.currency)} due${when ? ` ${when}` : ""}`;
-  return item.status === "overdue" ? `Overdue: ${text}` : text;
-}
+/** Where the rest is paid, in form order. Labels: `t.trip.booking.payAt`. */
+const PAY_AT: PayAt[] = ["online", "at_checkin", "on_arrival", "at_place"];
 
 type Props = {
   tripId: string;
@@ -72,6 +55,8 @@ export function BookingForm({
   people,
   onDone,
 }: Props) {
+  const { t, locale } = useT();
+  const b = t.trip.booking;
   const adults = people.filter((p) => !p.child);
   const [paidBy, setPaidBy] = useState(booking?.paidBy ?? adults[0]?.id ?? "p0");
   const start = booking?.basis ?? fallback;
@@ -98,10 +83,10 @@ export function BookingForm({
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!amount.trim() || !Number.isFinite(value) || value < 0) return setError("Enter the price you're paying.");
+    if (!amount.trim() || !Number.isFinite(value) || value < 0) return setError(b.enterPrice);
     const paid = number(paidAmount);
     if (paidStatus === "part" && (!paidAmount.trim() || !Number.isFinite(paid) || paid < 0))
-      return setError("Enter how much you've paid so far.");
+      return setError(b.enterPaid);
     setError(null);
     startSaving(async () => {
       const result = await saveBooking(tripId, {
@@ -137,22 +122,22 @@ export function BookingForm({
   return (
     <form className="space-y-3" onSubmit={submit} onClick={(e) => e.stopPropagation()}>
       <p className="font-medium">
-        {booking ? "Edit booking" : "Mark as booked"}: {label}
+        {fmt(b.heading, { action: booking ? b.edit : b.mark, label })}
       </p>
 
       <div className="space-y-1.5">
-        <span className="label">Price you&apos;re paying</span>
+        <span className="label">{b.price}</span>
         <div className="flex flex-wrap gap-2">
           <input
-            aria-label="Price"
+            aria-label={b.priceLabel}
             inputMode="decimal"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            placeholder="Amount"
+            placeholder={b.amount}
             className="input w-32 tabular-nums"
             autoFocus
           />
-          <select value={code} onChange={(e) => setCode(e.target.value)} aria-label="Currency" className="input w-24">
+          <select value={code} onChange={(e) => setCode(e.target.value)} aria-label={b.currency} className="input w-24">
             {CURRENCIES.map((c) => (
               <option key={c} value={c}>
                 {c}
@@ -162,33 +147,33 @@ export function BookingForm({
           <select
             value={per}
             onChange={(e) => setPer(e.target.value as CostBasis["per"])}
-            aria-label="Who it's for"
+            aria-label={b.whoFor}
             className="input w-auto"
           >
-            <option value="person">per person</option>
-            <option value="group">for everyone</option>
+            <option value="person">{b.perPerson}</option>
+            <option value="group">{b.forEveryone}</option>
           </select>
           {kind === "cost" && (
-            <select value={unit} onChange={(e) => setUnit(e.target.value as CostUnit)} aria-label="How often" className="input w-auto">
-              <option value="trip">whole trip</option>
-              <option value="day">each day</option>
-              <option value="night">each night</option>
+            <select value={unit} onChange={(e) => setUnit(e.target.value as CostUnit)} aria-label={b.howOften} className="input w-auto">
+              <option value="trip">{b.wholeTrip}</option>
+              <option value="day">{b.eachDay}</option>
+              <option value="night">{b.eachNight}</option>
             </select>
           )}
         </div>
         {whole !== null && (unit !== "trip" || per === "person") && (
-          <p className="hint tabular-nums">Whole booking: {formatMoneyExact(whole, code)}</p>
+          <p className="hint tabular-nums">{fmt(b.whole, { amount: formatMoneyExact(whole, code, locale) })}</p>
         )}
       </div>
 
       <div className="space-y-1.5">
-        <span className="label">Paid so far</span>
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Paid so far">
+        <span className="label">{b.paidSoFar}</span>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label={b.paidSoFar}>
           {(
             [
-              ["full", "All of it"],
-              ["part", "A deposit or part"],
-              ["none", "Nothing yet"],
+              ["full", b.paidAll],
+              ["part", b.paidPart],
+              ["none", b.paidNone],
             ] as const
           ).map(([status, text]) => (
             <button
@@ -204,17 +189,17 @@ export function BookingForm({
         </div>
         {paidStatus === "part" && (
           <input
-            aria-label="Amount paid so far"
+            aria-label={b.paidAmount}
             inputMode="decimal"
             value={paidAmount}
             onChange={(e) => setPaidAmount(e.target.value)}
-            placeholder={`Paid so far, in ${code}`}
+            placeholder={fmt(b.paidPlaceholder, { currency: code })}
             className="input w-44 tabular-nums"
           />
         )}
         {paidStatus !== "none" && adults.length > 1 && (
           <label className="flex items-center gap-2 text-sm">
-            <span className="text-fg-muted">Paid by</span>
+            <span className="text-fg-muted">{b.paidBy}</span>
             <select value={paidBy} onChange={(e) => setPaidBy(e.target.value)} className="input w-auto">
               {adults.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -229,16 +214,16 @@ export function BookingForm({
       {paidStatus !== "full" && (
         <div className="flex flex-wrap gap-2">
           <label className="space-y-1">
-            <span className="label">Rest due</span>
+            <span className="label">{b.restDue}</span>
             <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="input w-auto" />
           </label>
           <label className="space-y-1">
-            <span className="label">Paid</span>
+            <span className="label">{b.paidWhere}</span>
             <select value={payAt} onChange={(e) => setPayAt(e.target.value as PayAt | "")} className="input w-auto">
-              <option value="">Not sure</option>
-              {(Object.keys(PAY_AT_LABEL) as PayAt[]).map((key) => (
+              <option value="">{b.notSure}</option>
+              {PAY_AT.map((key) => (
                 <option key={key} value={key}>
-                  {PAY_AT_LABEL[key]}
+                  {b.payAt[key]}
                 </option>
               ))}
             </select>
@@ -248,31 +233,31 @@ export function BookingForm({
 
       <div className="flex flex-wrap gap-2">
         <label className="space-y-1">
-          <span className="label">Pay by</span>
+          <span className="label">{b.payBy}</span>
           <select value={method} onChange={(e) => setMethod(e.target.value as PayMethod | "")} className="input w-auto">
-            <option value="">Not sure</option>
-            <option value="card">Card</option>
-            <option value="cash">Cash</option>
+            <option value="">{b.notSure}</option>
+            <option value="card">{b.card}</option>
+            <option value="cash">{b.cash}</option>
           </select>
         </label>
         <label className="min-w-40 flex-1 space-y-1">
-          <span className="label">Confirmation number</span>
+          <span className="label">{b.confirmation}</span>
           <input
             value={confirmation}
             onChange={(e) => setConfirmation(e.target.value)}
             maxLength={80}
-            placeholder="Optional"
+            placeholder={b.optional}
             className="input w-full"
           />
         </label>
       </div>
       <label className="block space-y-1">
-        <span className="label">Notes</span>
+        <span className="label">{b.notes}</span>
         <input
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           maxLength={500}
-          placeholder="Optional, e.g. late check-in requested"
+          placeholder={b.notesPlaceholder}
           className="input w-full"
         />
       </label>
@@ -280,14 +265,14 @@ export function BookingForm({
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={saving} className="btn btn-primary btn-sm">
           {saving && <LoaderCircle className="size-4 animate-spin" aria-hidden />}
-          {booking ? "Save booking" : "Mark as booked"}
+          {booking ? b.save : b.mark}
         </button>
         <button type="button" disabled={saving} onClick={onDone} className="btn btn-ghost btn-sm">
-          Cancel
+          {b.cancel}
         </button>
         {booking && (
           <button type="button" disabled={saving} onClick={remove} className="btn btn-ghost btn-sm ml-auto text-danger">
-            Remove booking
+            {b.remove}
           </button>
         )}
       </div>

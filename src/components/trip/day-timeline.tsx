@@ -28,6 +28,10 @@ import {
 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, useTransition } from "react";
 
+import { useT } from "@/i18n/client";
+import type { Dictionary } from "@/i18n/dictionaries";
+import { fmt, plural } from "@/i18n/format";
+import { paymentStatus, shortDate } from "@/lib/budget/payment-text";
 import { normalizeTime } from "@/lib/dates";
 import type { HoursIssue } from "@/lib/hours/check";
 import { formatMoneyExact, formatMoneyRange } from "@/lib/money";
@@ -48,7 +52,7 @@ import type {
   TravelOption,
 } from "@/lib/trips/types";
 
-import { BookingForm, paymentStatus } from "./booking-form";
+import { BookingForm } from "./booking-form";
 import { CATEGORY } from "./category";
 
 type Props = {
@@ -108,6 +112,8 @@ export function DayTimeline({
   focusId,
   onFocus,
 }: Props) {
+  const { t, locale } = useT();
+  const tl = t.trip.timeline;
   const count = day.activities.length;
   const byId = new Map(day.activities.map((a) => [a.id, a]));
   const clashes = day.activities.filter((a) => hours.issues[a.id]).length;
@@ -119,7 +125,7 @@ export function DayTimeline({
           {day.summary && <p className="mt-0.5 text-fg-muted">{day.summary}</p>}
           {travelStatus === "loading" ? (
             <p className="mt-1.5 flex items-center gap-1.5 text-xs text-fg-subtle" aria-live="polite">
-              <LoaderCircle className="size-3.5 animate-spin" aria-hidden /> Adding travel times between stops…
+              <LoaderCircle className="size-3.5 animate-spin" aria-hidden /> {tl.addingTravel}
             </p>
           ) : (
             travelStatus && <p className="mt-1.5 text-xs text-warning">{travelStatus}</p>
@@ -128,42 +134,42 @@ export function DayTimeline({
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
           <span className="badge bg-surface shadow-xs tabular-nums">
-            {count} stop{count === 1 ? "" : "s"}
+            {plural(locale, tl.stops, count)}
           </span>
           {clashes > 0 && (
-            <span className="badge badge-warning h-5 text-[0.6875rem]" title="Stops planned while the place is closed">
+            <span className="badge badge-warning h-5 text-[0.6875rem]" title={tl.clashesTitle}>
               <Clock className="size-3" aria-hidden />
-              {clashes} opening clash{clashes === 1 ? "" : "es"}
+              {plural(locale, tl.clashes, clashes)}
             </span>
           )}
           {dayCost?.limit && (
             <span
               className={`badge h-5 text-[0.6875rem] ${dayCost.limit === "over" ? "badge-danger" : "badge-warning"}`}
-              title="Compared with your daily limit"
+              title={tl.limitTitle}
             >
-              {dayCost.limit === "over" ? "Over limit" : "May go over limit"}
+              {dayCost.limit === "over" ? tl.overLimit : tl.mayGoOver}
             </span>
           )}
           {dayCost?.perPerson && dayCost.perPerson.max > 0 && (
-            <span className="text-xs text-fg-subtle tabular-nums" title="Estimated spend per person: stops, meals and getting around">
-              ≈ {formatMoneyRange(dayCost.perPerson, dayCost.currency)} pp
+            <span className="text-xs text-fg-subtle tabular-nums" title={tl.perPersonTitle}>
+              {fmt(tl.perPerson, { amount: formatMoneyRange(dayCost.perPerson, dayCost.currency, locale) })}
             </span>
           )}
           {dayCost?.spent !== undefined && dayCost.spent > 0 && (
-            <span className="text-xs font-semibold text-fg tabular-nums" title="Spent this day, whole group">
-              Spent {formatMoneyExact(Math.round(dayCost.spent), dayCost.currency)}
+            <span className="text-xs font-semibold text-fg tabular-nums" title={tl.spentTitle}>
+              {fmt(tl.spent, { amount: formatMoneyExact(Math.round(dayCost.spent), dayCost.currency, locale) })}
             </span>
           )}
           {dayCost?.cash && dayCost.cash.max > 0 && (
-            <span className="text-xs text-fg-subtle tabular-nums" title="Cash to have on you this day, whole group">
-              {formatMoneyRange(dayCost.cash, dayCost.currency)} cash
+            <span className="text-xs text-fg-subtle tabular-nums" title={tl.cashTitle}>
+              {fmt(tl.cash, { amount: formatMoneyRange(dayCost.cash, dayCost.currency, locale) })}
             </span>
           )}
         </div>
       </div>
 
       {count === 0 ? (
-        <p className="card px-5 py-12 text-center text-fg-muted">Nothing planned for this day yet. Ask in the chat to add something.</p>
+        <p className="card px-5 py-12 text-center text-fg-muted">{tl.empty}</p>
       ) : (
         <ol className="space-y-2">
           {day.activities.map((activity) => {
@@ -207,11 +213,7 @@ export function DayTimeline({
   );
 }
 
-const MODES: Record<TravelMode, { icon: typeof Car; label: string }> = {
-  walk: { icon: Footprints, label: "walk" },
-  transit: { icon: TramFront, label: "transit" },
-  drive: { icon: Car, label: "drive" },
-};
+const MODE_ICONS: Record<TravelMode, typeof Car> = { walk: Footprints, transit: TramFront, drive: Car };
 
 const VEHICLES: Record<TransitVehicle, typeof Car> = {
   bus: Bus,
@@ -242,6 +244,8 @@ function TravelRow({
   toPlace?: PlaceInfo;
   noTransitData: boolean;
 }) {
+  const { t } = useT();
+  const tl = t.trip.timeline;
   if (leg.options.length === 0) return null;
   const gap = minutesBetween(from.endTime, to.startTime);
   // A travel stop ("Drive to the trailhead", "Arrive at the airport") already plans the journey,
@@ -259,20 +263,20 @@ function TravelRow({
 
   const summary = (
     <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-fg-muted">
-      <span className="sr-only">Getting here: </span>
+      <span className="sr-only">{tl.gettingHere}</span>
       {leg.options.map((option) => (
         <OptionSummary key={option.mode} option={option} />
       ))}
       {tight && (
         <span className="flex items-center gap-1 font-semibold text-warning">
           <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
-          {gap <= 0 ? "No time left to get here" : `Only ${gap} min to get here`}
+          {gap <= 0 ? tl.noTime : fmt(tl.onlyMinutes, { minutes: gap })}
         </span>
       )}
       <span className="ml-auto flex items-center gap-2">
         {mapsUrl && (
           <a href={mapsUrl} target="_blank" rel="noreferrer" className="link flex items-center gap-1 text-xs">
-            Google Maps <ExternalLink className="size-3" aria-hidden />
+            {tl.googleMaps} <ExternalLink className="size-3" aria-hidden />
           </a>
         )}
         {steps && <ChevronDown className="size-3.5 shrink-0 transition-transform group-open:rotate-180" aria-hidden />}
@@ -293,11 +297,7 @@ function TravelRow({
           {transit?.estimated && (
             <p className="mt-2 flex gap-1.5 rounded-md bg-surface px-3 py-2 text-fg-muted shadow-xs">
               <Info className="mt-px size-3.5 shrink-0 text-accent-strong" aria-hidden />
-              <span>
-                Estimated route. Google&apos;s routing service doesn&apos;t provide train and bus routes in Japan, so
-                Claude estimated the lines, transfers and times from typical routes. Open Google Maps for live times
-                and platforms.
-              </span>
+              <span>{tl.estimatedRoute}</span>
             </p>
           )}
         </details>
@@ -309,22 +309,24 @@ function TravelRow({
 }
 
 function OptionSummary({ option }: { option: TravelOption }) {
-  const { icon: Icon, label } = MODES[option.mode];
+  const { t, locale } = useT();
+  const tl = t.trip.timeline;
+  const Icon = MODE_ICONS[option.mode];
   const transfers = option.transit?.steps.some((step) => step.kind === "ride") ? option.transit.transfers : null;
   return (
     <span className="flex items-center gap-1 tabular-nums">
       <Icon className="size-3.5 shrink-0" aria-hidden />
       {option.transit?.estimated && "≈ "}
-      {formatMinutes(option.minutes)} {label}
+      {formatMinutes(option.minutes, t)} {tl.modes[option.mode]}
       {option.mode === "walk" && <span className="text-fg-subtle">· {formatKm(option.meters)}</span>}
       {transfers !== null && (
         <span className="text-fg-subtle">
-          · {transfers === 0 ? "direct" : `${transfers} transfer${transfers === 1 ? "" : "s"}`}
+          · {transfers === 0 ? tl.direct : plural(locale, tl.transfers, transfers)}
         </span>
       )}
       {option.transit?.estimated && (
-        <span className="badge h-4 px-1.5 text-[0.625rem]" title="Estimated by Claude: Google has no transit data for Japan">
-          estimate
+        <span className="badge h-4 px-1.5 text-[0.625rem]" title={tl.estimateTitle}>
+          {tl.estimate}
         </span>
       )}
     </span>
@@ -356,13 +358,15 @@ function StepStrip({ steps }: { steps: TransitStep[] }) {
 }
 
 function RideList({ steps }: { steps: TransitStep[] }) {
+  const { t, locale } = useT();
+  const tl = t.trip.timeline;
   return (
     <ol className="mt-2.5 space-y-2 rounded-md bg-surface px-3 py-2.5 shadow-xs">
       {steps.map((step, i) =>
         step.kind === "walk" ? (
           <li key={i} className="flex items-center gap-1.5 text-fg-subtle tabular-nums">
             <Footprints className="size-3.5 shrink-0" aria-hidden />
-            Walk {formatMinutes(step.minutes)}
+            {fmt(tl.walk, { time: formatMinutes(step.minutes, t) })}
             {step.meters > 0 && ` · ${formatKm(step.meters)}`}
           </li>
         ) : (
@@ -371,11 +375,11 @@ function RideList({ steps }: { steps: TransitStep[] }) {
               <VehicleIcon vehicle={step.vehicle} />
               <LineChip step={step} />
               {step.lineName && step.lineName !== step.line && <span className="font-medium">{step.lineName}</span>}
-              {step.headsign && <span className="text-fg-muted">towards {step.headsign}</span>}
+              {step.headsign && <span className="text-fg-muted">{fmt(tl.towards, { headsign: step.headsign })}</span>}
             </p>
             <p className="text-fg-muted tabular-nums">
               {step.from} → {step.to}
-              {step.stops !== null && ` · ${step.stops} stop${step.stops === 1 ? "" : "s"}`} · {formatMinutes(step.minutes)}
+              {step.stops !== null && ` · ${plural(locale, tl.rideStops, step.stops)}`} · {formatMinutes(step.minutes, t)}
             </p>
           </li>
         ),
@@ -385,8 +389,9 @@ function RideList({ steps }: { steps: TransitStep[] }) {
 }
 
 function VehicleIcon({ vehicle }: { vehicle: TransitVehicle }) {
+  const { t } = useT();
   const Icon = VEHICLES[vehicle];
-  return <Icon className="size-3.5 shrink-0 text-fg-muted" aria-label={vehicle} />;
+  return <Icon className="size-3.5 shrink-0 text-fg-muted" aria-label={t.trip.timeline.vehicles[vehicle]} />;
 }
 
 /** The line's short name in its own colours when the operator publishes them. */
@@ -423,10 +428,11 @@ function minutesBetween(from: string | null, to: string | null): number | null {
   return toMinutes(b) - toMinutes(a);
 }
 
-function formatMinutes(minutes: number): string {
-  if (minutes < 60) return `${minutes} min`;
+function formatMinutes(minutes: number, t: Dictionary): string {
+  const tl = t.trip.timeline;
+  if (minutes < 60) return fmt(tl.minutes, { m: minutes });
   const rest = minutes % 60;
-  return rest ? `${Math.floor(minutes / 60)} h ${rest} min` : `${minutes / 60} h`;
+  return rest ? fmt(tl.hoursMinutes, { h: Math.floor(minutes / 60), m: rest }) : fmt(tl.hours, { h: minutes / 60 });
 }
 
 function formatKm(meters: number): string {
@@ -466,6 +472,8 @@ function ActivityRow({
   focused: boolean;
   onFocus: () => void;
 }) {
+  const { t, locale } = useT();
+  const tl = t.trip.timeline;
   const ref = useRef<HTMLLIElement>(null);
   const meta = CATEGORY[activity.category];
   const Icon = meta.icon;
@@ -499,14 +507,17 @@ function ActivityRow({
           <h3 className="text-base leading-snug">{activity.title}</h3>
           <span className={`badge h-5 ${meta.tone}`}>
             <Icon className="size-3" aria-hidden />
-            {meta.label}
+            {t.trip.categories[activity.category]}
           </span>
           {bookAhead && (
             <span
               className={`badge h-5 text-[0.6875rem] ${bookAhead.status === "late" ? "badge-danger" : "badge-warning"}`}
-              title={`${bookAhead.need === "must" ? "Must book" : "Booking recommended"}: book by ${bookAhead.bookBy}`}
+              title={fmt(tl.bookAheadTitle, {
+                need: bookAhead.need === "must" ? tl.mustBook : tl.bookingRecommended,
+                date: shortDate(bookAhead.bookBy, locale),
+              })}
             >
-              <CalendarCheck className="size-3" aria-hidden /> Book ahead
+              <CalendarCheck className="size-3" aria-hidden /> {tl.bookAhead}
             </span>
           )}
           {hoursIssue && (
@@ -531,12 +542,12 @@ function ActivityRow({
               />
               <span>
                 <span className="font-semibold text-fg">{hoursIssue.message}</span>
-                <span className="text-fg-muted"> · regular hours from Google, holidays may differ</span>
+                <span className="text-fg-muted">{tl.hoursSource}</span>
               </span>
             </p>
             {hoursFixSent ? (
               <span className="flex items-center gap-1 text-xs text-fg-muted" aria-live="polite">
-                <CircleCheck className="size-3.5" aria-hidden /> Sent to the assistant
+                <CircleCheck className="size-3.5" aria-hidden /> {tl.sentToAssistant}
               </span>
             ) : (
               <button
@@ -547,7 +558,7 @@ function ActivityRow({
                 }}
                 className="btn btn-soft btn-sm"
               >
-                Fix in chat
+                {tl.fixInChat}
               </button>
             )}
           </div>
@@ -566,8 +577,8 @@ function ActivityRow({
               <StopPrice key={activity.costEstimate ?? ""} tripId={tripId} activity={activity} guess={guess} />
             )}
             {cash && (
-              <span className="badge badge-warning h-5 text-[0.6875rem]" title="Usually paid in cash here">
-                <Banknote className="size-3" aria-hidden /> Cash
+              <span className="badge badge-warning h-5 text-[0.6875rem]" title={tl.cashUsual}>
+                <Banknote className="size-3" aria-hidden /> {tl.cashBadge}
               </span>
             )}
             <StopBooking tripId={tripId} activity={activity} item={bookingItem} context={bookingContext} />
@@ -579,7 +590,7 @@ function ActivityRow({
               }}
               className="link-muted text-xs"
             >
-              Log spending
+              {tl.logSpending}
             </button>
             {place?.rating != null && (
               <span className="flex items-center gap-1 tabular-nums">
@@ -602,7 +613,7 @@ function ActivityRow({
             {place && place.openingHours.length > 0 && (
               <details className="w-full" onClick={(e) => e.stopPropagation()}>
                 <summary className="link-muted flex w-fit cursor-pointer list-none items-center gap-1">
-                  <Clock className="size-3.5" aria-hidden /> Opening hours
+                  <Clock className="size-3.5" aria-hidden /> {tl.openingHours}
                 </summary>
                 <ul className="panel-muted mt-2 space-y-0.5 px-3 py-2">
                   {place.openingHours.map((line) => (
@@ -640,6 +651,8 @@ function StopPrice({
   /** Claude's price when the plan's note gives none. */
   guess?: BudgetSummary["stopGuesses"][string];
 }) {
+  const { t, locale } = useT();
+  const tl = t.trip.timeline;
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(activity.costEstimate ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -654,8 +667,8 @@ function StopPrice({
 
   const guessText = guess
     ? guess.max === 0
-      ? "Free"
-      : `≈ ${formatMoneyRange(guess, guess.currency)}${guess.per === "person" ? " pp" : ""}`
+      ? tl.free
+      : `≈ ${formatMoneyRange(guess, guess.currency, locale)}${guess.per === "person" ? tl.pp : ""}`
     : null;
 
   if (!editing && guessText) {
@@ -664,14 +677,14 @@ function StopPrice({
         <Wallet className="size-3.5" aria-hidden />
         {activity.costEstimate && <span className="text-fg-subtle">{activity.costEstimate} ·</span>}
         <span className="tabular-nums">{guessText}</span>
-        <span className="badge h-4 px-1.5 text-[0.625rem]" title="Claude's guess: the plan gives no price">
-          estimate
+        <span className="badge h-4 px-1.5 text-[0.625rem]" title={tl.guessTitle}>
+          {tl.estimate}
         </span>
         <button
           type="button"
           onClick={open}
-          aria-label={`Edit the price of ${activity.title}`}
-          title="Enter the price"
+          aria-label={fmt(tl.editPriceOf, { title: activity.title })}
+          title={tl.enterPrice}
           className="rounded-full p-1 text-fg-subtle transition-colors hover:bg-surface-muted hover:text-fg"
         >
           <Pencil className="size-3" aria-hidden />
@@ -688,8 +701,8 @@ function StopPrice({
         <button
           type="button"
           onClick={open}
-          aria-label={`Edit the price of ${activity.title}`}
-          title="Edit price"
+          aria-label={fmt(tl.editPriceOf, { title: activity.title })}
+          title={tl.editPrice}
           className="rounded-full p-1 text-fg-subtle transition-colors hover:bg-surface-muted hover:text-fg"
         >
           <Pencil className="size-3" aria-hidden />
@@ -697,7 +710,7 @@ function StopPrice({
       </span>
     ) : (
       <button type="button" onClick={open} className="link-muted flex items-center gap-1 text-xs">
-        <Wallet className="size-3.5" aria-hidden /> Add price
+        <Wallet className="size-3.5" aria-hidden /> {tl.addPrice}
       </button>
     );
   }
@@ -720,18 +733,18 @@ function StopPrice({
         value={value}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => e.key === "Escape" && setEditing(false)}
-        aria-label={`Price of ${activity.title}`}
-        placeholder="e.g. ¥2,500 pp, €30 for both, Free"
+        aria-label={fmt(tl.priceOf, { title: activity.title })}
+        placeholder={tl.pricePlaceholder}
         maxLength={120}
         className="input h-8 w-60 max-w-full text-xs"
         autoFocus
       />
       <button type="submit" disabled={saving} className="btn btn-primary btn-sm">
         {saving && <LoaderCircle className="size-3.5 animate-spin" aria-hidden />}
-        Save
+        {tl.save}
       </button>
       <button type="button" disabled={saving} onClick={() => setEditing(false)} className="btn btn-ghost btn-sm">
-        Cancel
+        {tl.cancel}
       </button>
       {error && (
         <p role="alert" className="w-full text-xs text-danger">
@@ -754,6 +767,8 @@ function StopBooking({
   item?: PaymentItem;
   context: { currency: string; travelers: number; nights: number; days: number; people: Person[] };
 }) {
+  const { t, locale } = useT();
+  const tl = t.trip.timeline;
   const [open, setOpen] = useState(false);
 
   if (open) {
@@ -787,7 +802,7 @@ function StopBooking({
         }}
         className="link-muted text-xs"
       >
-        Mark as booked
+        {tl.markBooked}
       </button>
     );
   }
@@ -796,10 +811,10 @@ function StopBooking({
   return (
     <span className="flex flex-wrap items-center gap-1.5">
       <span className="badge badge-success h-5 text-[0.6875rem]">
-        <CircleCheck className="size-3" aria-hidden /> Booked
+        <CircleCheck className="size-3" aria-hidden /> {tl.booked}
       </span>
-      <span className="tabular-nums text-fg">{formatMoneyExact(item.total, item.basis.currency)}</span>
-      <span className={tone}>· {paymentStatus(item)}</span>
+      <span className="tabular-nums text-fg">{formatMoneyExact(item.total, item.basis.currency, locale)}</span>
+      <span className={tone}>· {paymentStatus(item, t, locale)}</span>
       {item.confirmation && <span>· #{item.confirmation}</span>}
       <button
         type="button"
@@ -809,7 +824,7 @@ function StopBooking({
         }}
         className="link text-xs"
       >
-        Edit booking
+        {tl.editBooking}
       </button>
     </span>
   );

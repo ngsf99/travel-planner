@@ -1,4 +1,5 @@
 import type { Dictionary } from "./en";
+import { jaTrip } from "./ja-trip";
 
 // Japanese. Polite (です・ます) in sentences, short nouns for labels. Plurals: both forms the same.
 
@@ -276,4 +277,6 @@ export const ja: Dictionary = {
       food: { label: "食事", why: "食事の場所" },
     },
   },
+
+  trip: jaTrip,
 };

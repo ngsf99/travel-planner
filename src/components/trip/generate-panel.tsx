@@ -4,6 +4,8 @@ import { AlertTriangle, Check, LoaderCircle, RotateCcw, Sparkles } from "lucide-
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import { useT } from "@/i18n/client";
+import { fmt } from "@/i18n/format";
 import { readNdjson } from "@/lib/ndjson";
 import type { TripStatus } from "@/lib/trips/types";
 
@@ -22,11 +24,11 @@ type Props = {
  */
 export function GeneratePanel({ tripId, status, statusMessage, updatedAt }: Props) {
   const router = useRouter();
+  const { t } = useT();
+  const g = t.trip.generate;
   const [running, setRunning] = useState(status === "draft");
-  const [lines, setLines] = useState<string[]>(status === "draft" ? ["Starting…"] : []);
-  const [error, setError] = useState<string | null>(
-    status === "failed" ? (statusMessage ?? "Planning failed. Try again.") : null,
-  );
+  const [lines, setLines] = useState<string[]>(status === "draft" ? [g.starting] : []);
+  const [error, setError] = useState<string | null>(status === "failed" ? (statusMessage ?? g.failed) : null);
   const [startedAt] = useState(() => Date.now());
   const [now, setNow] = useState(startedAt);
   const kickedOff = useRef(false);
@@ -40,7 +42,7 @@ export function GeneratePanel({ tripId, status, statusMessage, updatedAt }: Prop
       }
       if (!response.ok) {
         const data = (await response.json().catch(() => ({}))) as { error?: string };
-        throw new Error(data.error ?? "Couldn't start planning.");
+        throw new Error(data.error ?? g.couldNotStart);
       }
       let finished = false;
       await readNdjson(response, (event) => {
@@ -50,7 +52,7 @@ export function GeneratePanel({ tripId, status, statusMessage, updatedAt }: Prop
       });
       if (finished) router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong.");
+      setError(err instanceof Error ? err.message : g.somethingWrong);
     } finally {
       setRunning(false);
     }
@@ -58,7 +60,7 @@ export function GeneratePanel({ tripId, status, statusMessage, updatedAt }: Prop
 
   function retry() {
     setError(null);
-    setLines(["Starting…"]);
+    setLines([g.starting]);
     setRunning(true);
     void run();
   }
@@ -89,7 +91,7 @@ export function GeneratePanel({ tripId, status, statusMessage, updatedAt }: Prop
 
   const elapsed = Math.max(0, Math.round((now - startedAt) / 1000));
   const stale = status === "generating" && !running && now - new Date(updatedAt).getTime() > STALE_AFTER_MS;
-  const steps = lines.length ? lines : ["Planning is in progress…"];
+  const steps = lines.length ? lines : [g.inProgress];
 
   return (
     <section className="card mx-auto mt-8 max-w-xl">
@@ -98,10 +100,10 @@ export function GeneratePanel({ tripId, status, statusMessage, updatedAt }: Prop
           <span className="flex size-10 items-center justify-center rounded-lg bg-danger-soft text-danger">
             <AlertTriangle className="size-5" aria-hidden />
           </span>
-          <h2 className="mt-4 text-lg">Planning didn&apos;t finish</h2>
+          <h2 className="mt-4 text-lg">{g.didNotFinish}</h2>
           <p className="mt-1 text-fg-muted">{error}</p>
           <button type="button" onClick={retry} className="btn btn-primary mt-6">
-            <RotateCcw className="size-4" aria-hidden /> Try again
+            <RotateCcw className="size-4" aria-hidden /> {g.tryAgain}
           </button>
         </div>
       ) : running || status === "generating" ? (
@@ -109,9 +111,9 @@ export function GeneratePanel({ tripId, status, statusMessage, updatedAt }: Prop
           <div className="card-header">
             <div className="flex items-center gap-2.5">
               <LoaderCircle className="size-4 animate-spin text-accent" aria-hidden />
-              <h2 className="text-base">Planning your trip</h2>
+              <h2 className="text-base">{g.planning}</h2>
             </div>
-            <span className="text-xs font-semibold text-fg-subtle tabular-nums">{elapsed}s</span>
+            <span className="text-xs font-semibold text-fg-subtle tabular-nums">{fmt(g.seconds, { count: elapsed })}</span>
           </div>
           <div className="card-body">
             <ol className="space-y-2.5" aria-live="polite">
@@ -129,19 +131,19 @@ export function GeneratePanel({ tripId, status, statusMessage, updatedAt }: Prop
                 );
               })}
             </ol>
-            <p className="hint mt-5">Usually one to three minutes. You can leave this page; the plan is saved when it&apos;s done.</p>
+            <p className="hint mt-5">{g.hint}</p>
             {stale && (
               <button type="button" onClick={retry} className="btn btn-secondary mt-4">
-                <RotateCcw className="size-4" aria-hidden /> Seems stuck. Start over
+                <RotateCcw className="size-4" aria-hidden /> {g.stuck}
               </button>
             )}
           </div>
         </>
       ) : (
         <div className="card-body">
-          <h2 className="text-lg">Ready to plan</h2>
+          <h2 className="text-lg">{g.ready}</h2>
           <button type="button" onClick={retry} className="btn btn-primary mt-4">
-            <Sparkles className="size-4" aria-hidden /> Plan this trip
+            <Sparkles className="size-4" aria-hidden /> {g.plan}
           </button>
         </div>
       )}
