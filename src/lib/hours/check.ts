@@ -58,6 +58,28 @@ function weekSpans(periods: OpeningPeriod[]): Span[] | null {
 /** The page's words for the messages (`t.trip.hours`); the check runs in the browser. */
 type Words = Dictionary["trip"]["hours"];
 
+/**
+ * A place's week as lines, Monday first. English uses Google's own lines; other languages build them
+ * from the periods ("月曜日：11:00～14:00、17:00～22:00"), since Google's text is saved in English.
+ */
+export function weekHours(place: PlaceInfo, w: Words, locale: Locale): string[] {
+  const periods = place.openingPeriods;
+  if (locale === "en" || !periods?.length) return place.openingHours;
+  const always = periods.some((p) => p.close === null);
+  const at = (t: { hour: number; minute: number }) => t.hour * 60 + t.minute;
+  return [1, 2, 3, 4, 5, 6, 0].map((day) => {
+    const opens = periods.filter((p) => p.open.day === day).toSorted((a, b) => at(a.open) - at(b.open));
+    const hours = always
+      ? w.openAllDay
+      : opens.length === 0
+        ? w.closedAllDay
+        : opens
+            .map((p) => fmt(w.range, { start: clock(at(p.open)), end: clock(at(p.close!)) }))
+            .join(locale === "ja" ? "、" : ", ");
+    return fmt(w.dayHours, { day: w.weekdays[day], hours });
+  });
+}
+
 /** The problem with visiting a place at these times on this date, or null if it's open throughout. */
 export function checkVisit(
   periods: OpeningPeriod[],
@@ -164,7 +186,8 @@ export function hoursFixMessage(
   const when = activity.endTime
     ? fmt(w.range, { start: activity.startTime ?? "", end: activity.endTime })
     : fmt(w.from, { start: activity.startTime ?? "" });
-  const hours = place?.openingHours.length ? fmt(w.regularHours, { hours: place.openingHours.join("; ") }) : "";
+  const lines = place ? weekHours(place, w, locale) : [];
+  const hours = lines.length ? fmt(w.regularHours, { hours: lines.join("; ") }) : "";
   return fmt(w.fix, {
     title: activity.title,
     day: day.dayNumber,

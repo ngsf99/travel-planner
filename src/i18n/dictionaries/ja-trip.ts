@@ -380,6 +380,9 @@ export const jaTrip: Dictionary["trip"] = {
     from: "{start}から",
     fix: "営業時間が合いません：{day}日目（{date}）の「{title}」は{when}の予定です。{issue}。{hours}営業している時間や日に移すか、近くの似た場所に替えてください。ほかの予定はうまくつながるようにしてください。",
     regularHours: "通常の営業時間：{hours}。",
+    dayHours: "{day}：{hours}",
+    closedAllDay: "定休日",
+    openAllDay: "24時間営業",
   },
 
   calendar: {

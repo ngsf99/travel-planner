@@ -33,7 +33,7 @@ import type { Dictionary } from "@/i18n/dictionaries";
 import { fmt, plural } from "@/i18n/format";
 import { paymentStatus, shortDate } from "@/lib/budget/payment-text";
 import { normalizeTime } from "@/lib/dates";
-import type { HoursIssue } from "@/lib/hours/check";
+import { type HoursIssue, weekHours } from "@/lib/hours/check";
 import { formatMoneyExact, formatMoneyRange } from "@/lib/money";
 import { setStopCost } from "@/lib/trips/actions";
 import type {
@@ -484,6 +484,7 @@ function ActivityRow({
   const ref = useRef<HTMLLIElement>(null);
   const meta = CATEGORY[activity.category];
   const Icon = meta.icon;
+  const hours = place ? weekHours(place, t.trip.hours, locale) : [];
 
   useEffect(() => {
     if (focused) ref.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -617,13 +618,13 @@ function ActivityRow({
                 {place.name}
               </a>
             )}
-            {place && place.openingHours.length > 0 && (
+            {hours.length > 0 && (
               <details className="w-full" onClick={(e) => e.stopPropagation()}>
                 <summary className="link-muted flex w-fit cursor-pointer list-none items-center gap-1">
                   <Clock className="size-3.5" aria-hidden /> {tl.openingHours}
                 </summary>
                 <ul className="panel-muted mt-2 space-y-0.5 px-3 py-2">
-                  {place.openingHours.map((line) => (
+                  {hours.map((line) => (
                     <li key={line}>{line}</li>
                   ))}
                 </ul>

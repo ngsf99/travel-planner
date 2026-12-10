@@ -387,6 +387,9 @@ export const enTrip = {
     from: "from {start}",
     fix: 'Opening hours clash: "{title}" on Day {day} ({date}) is planned {when}. {issue}.{hours} Please fix it: move it to a time or day when it\'s open, or swap it for something similar nearby, and keep the rest of the plan working.',
     regularHours: " Its regular hours: {hours}.",
+    dayHours: "{day}: {hours}",
+    closedAllDay: "Closed",
+    openAllDay: "Open 24 hours",
   },
 
   calendar: {
