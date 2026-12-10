@@ -3,12 +3,17 @@ import { Suspense } from "react";
 
 import { LogoMark } from "@/components/layout/logo";
 import { MarketingHeader } from "@/components/layout/marketing-header";
+import { getT } from "@/i18n/server";
 
 import { GoogleSignIn } from "./google-sign-in";
 
-export const metadata: Metadata = { title: "Sign in" };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getT();
+  return { title: t.signIn.title };
+}
 
-export default function SignInPage() {
+export default async function SignInPage() {
+  const { t } = await getT();
   return (
     <>
       <MarketingHeader />
@@ -16,8 +21,8 @@ export default function SignInPage() {
         <div className="card w-full max-w-sm">
           <div className="card-body">
             <LogoMark className="size-11 rounded-2xl" />
-            <h1 className="mt-5 text-xl">Sign in to Travel Planner</h1>
-            <p className="mt-1.5 text-fg-muted">Use your Google account to see and plan your trips.</p>
+            <h1 className="mt-5 text-xl">{t.signIn.heading}</h1>
+            <p className="mt-1.5 text-fg-muted">{t.signIn.lead}</p>
             <div className="mt-6">
               <Suspense fallback={<div className="skeleton h-11" />}>
                 <GoogleSignIn />

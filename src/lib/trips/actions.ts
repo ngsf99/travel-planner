@@ -8,6 +8,8 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { db } from "@/db";
+import { localePath } from "@/i18n/config";
+import { getRequestLocale } from "@/i18n/server";
 import { activities, chatMessages, travelerProfiles, tripBookings, tripExpenses, trips, tripVersions } from "@/db/schema";
 import { suggestClothing } from "@/lib/ai/clothing";
 import { AiError, describeAiFailure } from "@/lib/ai/client";
@@ -134,7 +136,7 @@ export async function planFromPrompt(input: unknown): Promise<IntakeResult> {
     .returning({ id: trips.id });
 
   // The trip page starts generation as soon as it sees a draft trip.
-  redirect(`/trips/${trip.id}`);
+  redirect(localePath(await getRequestLocale(), `/trips/${trip.id}`));
 }
 
 function checkDates(request: TripRequestOutput, today: string): string | null {
@@ -151,7 +153,7 @@ export async function deleteTrip(tripId: string) {
   const user = await requireUser(`/trips/${tripId}`);
   const trip = await getOwnedTrip(tripId, user.id);
   if (trip) await db.delete(trips).where(eq(trips.id, trip.id));
-  redirect("/trips");
+  redirect(localePath(await getRequestLocale(), "/trips"));
 }
 
 /** Restores the itinerary to how it was before the given (most recent) chat change. */

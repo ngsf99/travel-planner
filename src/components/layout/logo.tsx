@@ -1,5 +1,5 @@
 import { Compass } from "lucide-react";
-import Link from "next/link";
+import { Link } from "@/i18n/link";
 
 /** The app's mark: a compass in a lavender-to-sky tile. Also used as the assistant's avatar. */
 export function LogoMark({ className = "size-8" }: { className?: string }) {

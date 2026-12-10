@@ -1,9 +1,10 @@
 "use client";
 
 import { LogOut, Menu, Plus, X } from "lucide-react";
-import Link from "next/link";
 import { useState } from "react";
 
+import { useT } from "@/i18n/client";
+import { Link } from "@/i18n/link";
 import { signOut } from "@/lib/auth/actions";
 
 import { LanguageSwitcher } from "./language-switcher";
@@ -16,6 +17,7 @@ import { ThemeToggle } from "./theme-toggle";
  * itself when a link inside it is followed.
  */
 export function MobileTopbar({ nav }: { nav: React.ReactNode }) {
+  const { t } = useT();
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
 
@@ -26,9 +28,9 @@ export function MobileTopbar({ nav }: { nav: React.ReactNode }) {
         <div className="flex items-center gap-1">
           <LanguageSwitcher />
           <ThemeToggle />
-          <Link href="/trips/new" className="btn btn-soft btn-icon" title="New trip" onClick={close}>
+          <Link href="/trips/new" className="btn btn-soft btn-icon" title={t.common.newTrip} onClick={close}>
             <Plus className="size-4" aria-hidden />
-            <span className="sr-only">New trip</span>
+            <span className="sr-only">{t.common.newTrip}</span>
           </Link>
           <button
             type="button"
@@ -38,7 +40,7 @@ export function MobileTopbar({ nav }: { nav: React.ReactNode }) {
             onClick={() => setOpen((v) => !v)}
           >
             {open ? <X className="size-4" aria-hidden /> : <Menu className="size-4" aria-hidden />}
-            <span className="sr-only">{open ? "Close menu" : "Open menu"}</span>
+            <span className="sr-only">{open ? t.shell.closeMenu : t.shell.openMenu}</span>
           </button>
         </div>
       </div>
@@ -55,7 +57,7 @@ export function MobileTopbar({ nav }: { nav: React.ReactNode }) {
           <form action={signOut} className="mt-4">
             <button type="submit" className="nav-item w-full">
               <LogOut className="size-4" aria-hidden />
-              Sign out
+              {t.common.signOut}
             </button>
           </form>
         </div>

@@ -29,7 +29,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
-import Link from "next/link";
+import { Link } from "@/i18n/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 
 import { formatMoney, formatMoneyExact, formatMoneyRange } from "@/lib/money";

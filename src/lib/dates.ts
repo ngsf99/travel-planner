@@ -2,6 +2,8 @@
 // shifts with the server's or browser's time zone.
 
 import { DEFAULT_LOCALE, INTL_LOCALE, type Locale } from "@/i18n/config";
+import type { Dictionary } from "@/i18n/dictionaries";
+import { fmt, plural } from "@/i18n/format";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -22,17 +24,39 @@ export function tripLength(start: string, end: string): number {
   return Math.round((toUtc(end).getTime() - toUtc(start).getTime()) / DAY_MS) + 1;
 }
 
-/** "Starts in · 277 days", "Happening now · Day 2 of 5", "Ended · 3 days ago". Dates are YYYY-MM-DD. */
-export function countdown(start: string, end: string, today: string): { label: string; value: string } {
-  if (today < start) {
-    const until = tripLength(today, start) - 1;
-    return until === 1 ? { label: "Starts", value: "Tomorrow" } : { label: "Starts in", value: `${until} days` };
+export type Countdown =
+  | { phase: "before"; days: number }
+  | { phase: "during"; day: number; total: number }
+  | { phase: "after"; days: number };
+
+/** Where today falls against a trip. Dates are YYYY-MM-DD. Words come from countdownText(). */
+export function countdown(start: string, end: string, today: string): Countdown {
+  if (today < start) return { phase: "before", days: tripLength(today, start) - 1 };
+  if (today <= end) return { phase: "during", day: tripLength(start, today), total: tripLength(start, end) };
+  return { phase: "after", days: tripLength(end, today) - 1 };
+}
+
+/**
+ * The countdown in words: a label and value for two-line slots ("Starts in" / "110 days",
+ * "Happening now" / "Day 2 of 5", "Ended" / "3 days ago") and a phrase for one line
+ * ("In 110 days", "Tomorrow", "Day 2 of 5", "Ended 3 days ago").
+ */
+export function countdownText(
+  c: Countdown,
+  t: Dictionary,
+  locale: Locale,
+): { label: string; value: string; phrase: string } {
+  const w = t.countdown;
+  if (c.phase === "before") {
+    if (c.days === 1) return { label: w.starts, value: w.tomorrow, phrase: w.tomorrow };
+    return { label: w.startsIn, value: plural(locale, w.days, c.days), phrase: plural(locale, w.inDays, c.days) };
   }
-  if (today <= end) {
-    return { label: "Happening now", value: `Day ${tripLength(start, today)} of ${tripLength(start, end)}` };
+  if (c.phase === "during") {
+    const value = fmt(w.dayOf, { day: c.day, total: c.total });
+    return { label: w.happeningNow, value, phrase: value };
   }
-  const ago = tripLength(end, today) - 1;
-  return { label: "Ended", value: ago === 1 ? "Yesterday" : `${ago} days ago` };
+  if (c.days === 1) return { label: w.ended, value: w.yesterday, phrase: w.endedYesterday };
+  return { label: w.ended, value: plural(locale, w.daysAgo, c.days), phrase: plural(locale, w.endedAgo, c.days) };
 }
 
 // Display formats. Every one takes the page's locale and defaults to English, so prompts and

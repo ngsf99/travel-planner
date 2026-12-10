@@ -1,12 +1,16 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
+import { getT } from "@/i18n/server";
 import { requireUser } from "@/lib/auth/session";
 import { getProfile } from "@/lib/trips/queries";
 
 import { ProfileForm } from "./profile-form";
 
-export const metadata: Metadata = { title: "Traveler profile" };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getT();
+  return { title: t.profile.title };
+}
 
 export default function ProfilePage() {
   return (

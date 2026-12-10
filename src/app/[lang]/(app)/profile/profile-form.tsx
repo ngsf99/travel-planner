@@ -6,16 +6,11 @@ import { useActionState, useState } from "react";
 
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { useT } from "@/i18n/client";
+import { fmt } from "@/i18n/format";
 import { type ProfileFormState, saveProfile } from "@/lib/trips/actions";
 import { CURRENCIES, PACES, PROFILE_FIELDS, type TravelerProfile } from "@/lib/trips/types";
 
-const paceCopy: Record<(typeof PACES)[number], string> = {
-  relaxed: "About 3 stops a day",
-  balanced: "4 to 5 stops, some downtime",
-  packed: "See as much as possible",
-};
-
-/** Every profile field, in form order, with what filling it in is good for. */
+/** Every profile field, in form order. */
 const FIELDS = PROFILE_FIELDS;
 
 type User = { name: string; email: string; image?: string | null };
@@ -32,16 +27,19 @@ export function ProfileForm({
   profile: TravelerProfile;
   user: User;
 }) {
+  const { t } = useT();
+  const p = t.profile;
+  const label = (name: keyof TravelerProfile) => p.fields[name].label;
   const [state, action, pending] = useActionState<ProfileFormState, FormData>(
     saveProfile,
     {},
   );
   const [empty, setEmpty] = useState(
     () =>
-      new Set(FIELDS.filter((f) => !profile[f.name].trim()).map((f) => f.name)),
+      new Set(FIELDS.filter((name) => !profile[name].trim())),
   );
   const [dirty, setDirty] = useState(false);
-  const missing = FIELDS.filter((f) => empty.has(f.name));
+  const missing = FIELDS.filter((name) => empty.has(name));
   const filled = FIELDS.length - missing.length;
   const initials = user.name
     .split(/\s+/)
@@ -54,9 +52,7 @@ export function ProfileForm({
     const data = new FormData(event.currentTarget);
     setEmpty(
       new Set(
-        FIELDS.filter((f) => !String(data.get(f.name) ?? "").trim()).map(
-          (f) => f.name,
-        ),
+        FIELDS.filter((name) => !String(data.get(name) ?? "").trim()),
       ),
     );
     setDirty(true);
@@ -66,11 +62,8 @@ export function ProfileForm({
     <form action={action} onInput={onInput} onSubmit={() => setDirty(false)}>
       <header className="page-header">
         <div className="min-w-0">
-          <h1 className="page-title">Traveler profile</h1>
-          <p className="page-subtitle">
-            The planner reads this before planning or changing any trip.
-            Anything a specific trip says overrides it.
-          </p>
+          <h1 className="page-title">{p.title}</h1>
+          <p className="page-subtitle">{p.lead}</p>
         </div>
         <div className="flex shrink-0 items-center gap-3">
           {state.saved && !pending && !dirty && (
@@ -78,14 +71,14 @@ export function ProfileForm({
               className="flex items-center gap-1.5 text-sm font-medium text-success"
               role="status"
             >
-              <Check className="size-4" aria-hidden /> Saved
+              <Check className="size-4" aria-hidden /> {p.saved}
             </span>
           )}
           <button type="submit" disabled={pending} className="btn btn-primary">
             {pending && (
               <LoaderCircle className="size-4 animate-spin" aria-hidden />
             )}
-            Save profile
+            {p.save}
           </button>
         </div>
       </header>
@@ -102,7 +95,7 @@ export function ProfileForm({
       <div className="grid items-start gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
         <aside
           className="card space-y-4 p-5 lg:sticky lg:top-6"
-          aria-label="About your profile"
+          aria-label={p.about}
         >
           <div className="flex items-center gap-3">
             {user.image ? (
@@ -126,7 +119,7 @@ export function ProfileForm({
           <div>
             <p className="flex items-baseline justify-between gap-2 text-sm">
               <span className="font-semibold tabular-nums">
-                {filled} of {FIELDS.length} filled
+                {fmt(p.filled, { filled, total: FIELDS.length })}
               </span>
               <span className="text-fg-muted tabular-nums">
                 {Math.round((filled / FIELDS.length) * 100)}%
@@ -134,7 +127,7 @@ export function ProfileForm({
             </p>
             <div
               role="meter"
-              aria-label="Profile filled in"
+              aria-label={p.meter}
               aria-valuemin={0}
               aria-valuemax={FIELDS.length}
               aria-valuenow={filled}
@@ -149,17 +142,17 @@ export function ProfileForm({
 
           {missing.length > 0 ? (
             <div>
-              <p className="mb-1 text-xs text-fg-subtle">Still missing</p>
+              <p className="mb-1 text-xs text-fg-subtle">{p.missing}</p>
               <ul className="-mx-2">
-                {missing.map((field) => (
-                  <li key={field.name}>
+                {missing.map((name) => (
+                  <li key={name}>
                     <label
-                      htmlFor={field.name}
+                      htmlFor={name}
                       className="list-row flex cursor-pointer items-baseline justify-between gap-3 rounded-md px-2 py-1.5 text-sm"
                     >
-                      <span className="font-semibold">{field.label}</span>
+                      <span className="font-semibold">{label(name)}</span>
                       <span className="truncate text-xs text-fg-muted">
-                        {field.why}
+                        {p.fields[name].why}
                       </span>
                     </label>
                   </li>
@@ -168,7 +161,7 @@ export function ProfileForm({
             </div>
           ) : (
             <p className="flex items-center gap-1.5 text-sm font-medium text-success">
-              <Check className="size-4" aria-hidden /> Everything is filled in
+              <Check className="size-4" aria-hidden /> {p.complete}
             </p>
           )}
 
@@ -176,12 +169,12 @@ export function ProfileForm({
         </aside>
         <div className="grid min-w-0 gap-4">
           <Section
-            title="How you travel"
-            description="How full a day should feel, and when it starts and ends."
+            title={p.travel}
+            description={p.travelLead}
           >
             <div
               role="radiogroup"
-              aria-label="Pace"
+              aria-label={label("pace")}
               className="grid gap-1 rounded-lg bg-surface-muted p-1 sm:grid-cols-3"
             >
               {PACES.map((pace) => (
@@ -196,15 +189,15 @@ export function ProfileForm({
                     defaultChecked={profile.pace === pace}
                     className="sr-only"
                   />
-                  <span className="capitalize">{pace}</span>
+                  <span>{p.pace[pace].name}</span>
                   <span className="text-xs font-medium opacity-65">
-                    {paceCopy[pace]}
+                    {p.pace[pace].note}
                   </span>
                 </label>
               ))}
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Day starts" htmlFor="dayStart">
+              <Field label={label("dayStart")} htmlFor="dayStart">
                 <input
                   id="dayStart"
                   name="dayStart"
@@ -213,7 +206,7 @@ export function ProfileForm({
                   className="input tabular-nums"
                 />
               </Field>
-              <Field label="Day ends" htmlFor="dayEnd">
+              <Field label={label("dayEnd")} htmlFor="dayEnd">
                 <input
                   id="dayEnd"
                   name="dayEnd"
@@ -224,44 +217,44 @@ export function ProfileForm({
               </Field>
             </div>
           </Section>
-          <Section title="Getting around">
+          <Section title={p.gettingAround}>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Transport" htmlFor="transport">
+              <Field label={label("transport")} htmlFor="transport">
                 <input
                   id="transport"
                   name="transport"
                   defaultValue={profile.transport}
-                  placeholder="Walk up to 30 min; transit otherwise"
+                  placeholder={p.placeholders.transport}
                   className="input"
                 />
               </Field>
-              <Field label="Avoid" htmlFor="avoid">
+              <Field label={label("avoid")} htmlFor="avoid">
                 <input
                   id="avoid"
                   name="avoid"
                   defaultValue={profile.avoid}
-                  placeholder="Long queues, peak-hour crowds"
+                  placeholder={p.placeholders.avoid}
                   className="input"
                 />
               </Field>
             </div>
-            <Field label="Anything else" htmlFor="notes">
+            <Field label={label("notes")} htmlFor="notes">
               <textarea
                 id="notes"
                 name="notes"
                 rows={3}
                 defaultValue={profile.notes}
-                placeholder="I like one unscheduled afternoon on longer trips."
+                placeholder={p.placeholders.notes}
                 className="input resize-y"
               />
             </Field>
           </Section>
           <Section
-            title="Money"
-            description="Used for trip budgets: totals, flights, entry fees and card fees."
+            title={p.money}
+            description={p.moneyLead}
           >
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Home currency" htmlFor="homeCurrency">
+              <Field label={label("homeCurrency")} htmlFor="homeCurrency">
                 <select
                   id="homeCurrency"
                   name="homeCurrency"
@@ -274,73 +267,69 @@ export function ProfileForm({
                     </option>
                   ))}
                 </select>
-                <p className="hint">Budgets are also shown in this.</p>
+                <p className="hint">{p.hints.homeCurrency}</p>
               </Field>
-              <Field label="Home airport" htmlFor="homeAirport">
+              <Field label={label("homeAirport")} htmlFor="homeAirport">
                 <input
                   id="homeAirport"
                   name="homeAirport"
                   defaultValue={profile.homeAirport}
-                  placeholder="HND"
+                  placeholder={p.placeholders.homeAirport}
                   className="input"
                 />
-                <p className="hint">
-                  Where flights in trip budgets start from.
-                </p>
+                <p className="hint">{p.hints.homeAirport}</p>
               </Field>
-              <Field label="Passport country" htmlFor="passport">
+              <Field label={label("passport")} htmlFor="passport">
                 <input
                   id="passport"
                   name="passport"
                   defaultValue={profile.passport}
-                  placeholder="e.g. Canada"
+                  placeholder={p.placeholders.passport}
                   maxLength={60}
                   className="input"
                 />
-                <p className="hint">For visa and entry fees in trip budgets.</p>
+                <p className="hint">{p.hints.passport}</p>
               </Field>
-              <Field label="Card fee abroad (%)" htmlFor="cardFeePercent">
+              <Field label={p.cardFeeLabel} htmlFor="cardFeePercent">
                 <input
                   id="cardFeePercent"
                   name="cardFeePercent"
                   inputMode="decimal"
                   defaultValue={profile.cardFeePercent}
-                  placeholder="e.g. 2.5, or 0 for none"
+                  placeholder={p.placeholders.cardFeePercent}
                   className="input tabular-nums"
                 />
-                <p className="hint">
-                  What your card charges on spending in other currencies.
-                </p>
+                <p className="hint">{p.hints.cardFeePercent}</p>
               </Field>
             </div>
-            <Field label="Daily budget" htmlFor="dailyBudget">
+            <Field label={label("dailyBudget")} htmlFor="dailyBudget">
               <input
                 id="dailyBudget"
                 name="dailyBudget"
                 defaultValue={profile.dailyBudget}
-                placeholder="Mid-range; happy to splurge on one great dinner per trip"
+                placeholder={p.placeholders.dailyBudget}
                 className="input"
               />
             </Field>
           </Section>
-          <Section title="Taste">
-            <Field label="Interests" htmlFor="interests">
+          <Section title={p.taste}>
+            <Field label={label("interests")} htmlFor="interests">
               <textarea
                 id="interests"
                 name="interests"
                 rows={3}
                 defaultValue={profile.interests}
-                placeholder="Architecture, specialty coffee, neighborhood walks, contemporary art, hiking with a view"
+                placeholder={p.placeholders.interests}
                 className="input resize-y"
               />
             </Field>
-            <Field label="Food" htmlFor="food">
+            <Field label={label("food")} htmlFor="food">
               <textarea
                 id="food"
                 name="food"
                 rows={2}
                 defaultValue={profile.food}
-                placeholder="No shellfish. Love noodles and izakayas. Prefer places locals go over famous spots."
+                placeholder={p.placeholders.food}
                 className="input resize-y"
               />
             </Field>

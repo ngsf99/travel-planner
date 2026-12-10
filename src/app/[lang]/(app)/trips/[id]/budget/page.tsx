@@ -1,5 +1,5 @@
 import { ChevronLeft } from "lucide-react";
-import Link from "next/link";
+import { Link } from "@/i18n/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 

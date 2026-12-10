@@ -1,5 +1,5 @@
 import { ChevronRight } from "lucide-react";
-import Link from "next/link";
+import { Link } from "@/i18n/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
@@ -9,7 +9,8 @@ import { TripSummary } from "@/components/trip/trip-summary";
 import { TripWorkspace } from "@/components/trip/trip-workspace";
 import { requireUser } from "@/lib/auth/session";
 import { hasCalendarAccess } from "@/lib/calendar/google";
-import { countdown, formatDay, tripLength } from "@/lib/dates";
+import { getT } from "@/i18n/server";
+import { countdown, countdownText, formatDay, monthShort, tripLength } from "@/lib/dates";
 import { getTripWorkspace } from "@/lib/trips/queries";
 
 export default function TripPage({ params }: PageProps<"/[lang]/trips/[id]">) {
@@ -33,7 +34,8 @@ async function Trip({ params }: { params: PageProps<"/[lang]/trips/[id]">["param
   const start = new Date(`${trip.startDate}T00:00:00Z`);
   const children = data.budget.childAges.length;
   const adults = Math.max(1, trip.travelers - children);
-  const when = countdown(trip.startDate, trip.endDate, new Date().toISOString().slice(0, 10));
+  const { t, locale } = await getT();
+  const when = countdownText(countdown(trip.startDate, trip.endDate, new Date().toISOString().slice(0, 10)), t, locale);
 
   // The header sits at the top of the plan column, so the map and assistant start level with it.
   const header = (
@@ -51,7 +53,7 @@ async function Trip({ params }: { params: PageProps<"/[lang]/trips/[id]">["param
         {/* The start date as a calendar tile. The strip below says it in words, so it's decoration. */}
         <div className="card mt-1 hidden w-14 shrink-0 overflow-hidden text-center @md:block" aria-hidden>
           <p className="bg-fg text-[0.6875rem] leading-5 font-bold tracking-wider text-surface uppercase">
-            {start.toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" })}
+            {monthShort(trip.startDate, locale)}
           </p>
           <p className="pt-0.5 pb-1 text-xl font-bold tabular-nums">{start.getUTCDate()}</p>
         </div>

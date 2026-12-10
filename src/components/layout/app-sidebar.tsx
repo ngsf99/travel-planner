@@ -3,6 +3,7 @@
 import { LogOut } from "lucide-react";
 import { Suspense } from "react";
 
+import { getT } from "@/i18n/server";
 import { signOut } from "@/lib/auth/actions";
 import { getSession } from "@/lib/auth/session";
 import { listTripLinks } from "@/lib/trips/queries";
@@ -75,7 +76,7 @@ async function NavWithTrips() {
 }
 
 async function SidebarUser() {
-  const session = await getSession();
+  const [session, { t }] = await Promise.all([getSession(), getT()]);
   const user = session?.user;
   const initials = (user?.name ?? "?")
     .split(/\s+/)
@@ -97,13 +98,13 @@ async function SidebarUser() {
         </span>
       )}
       <div className="min-w-0 flex-1 rail-mini:hidden">
-        <p className="truncate text-sm leading-4 font-semibold">{user?.name ?? "Signed out"}</p>
+        <p className="truncate text-sm leading-4 font-semibold">{user?.name ?? t.shell.signedOut}</p>
         <p className="truncate text-xs text-fg-subtle">{user?.email}</p>
       </div>
       <form action={signOut} className="rail-mini:hidden">
-        <button type="submit" className="btn btn-ghost btn-icon btn-sm" title="Sign out">
+        <button type="submit" className="btn btn-ghost btn-icon btn-sm" title={t.common.signOut}>
           <LogOut className="size-4" aria-hidden />
-          <span className="sr-only">Sign out</span>
+          <span className="sr-only">{t.common.signOut}</span>
         </button>
       </form>
     </div>
