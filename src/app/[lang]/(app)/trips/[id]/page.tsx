@@ -12,7 +12,7 @@ import { hasCalendarAccess } from "@/lib/calendar/google";
 import { countdown, formatDay, tripLength } from "@/lib/dates";
 import { getTripWorkspace } from "@/lib/trips/queries";
 
-export default function TripPage({ params }: PageProps<"/trips/[id]">) {
+export default function TripPage({ params }: PageProps<"/[lang]/trips/[id]">) {
   return (
     <div className="container-page">
       <Suspense fallback={<TripSkeleton />}>
@@ -22,7 +22,7 @@ export default function TripPage({ params }: PageProps<"/trips/[id]">) {
   );
 }
 
-async function Trip({ params }: { params: PageProps<"/trips/[id]">["params"] }) {
+async function Trip({ params }: { params: PageProps<"/[lang]/trips/[id]">["params"] }) {
   const { id } = await params;
   const user = await requireUser(`/trips/${id}`);
   const [data, calendarConnected] = await Promise.all([getTripWorkspace(id, user.id), hasCalendarAccess(user.id)]);

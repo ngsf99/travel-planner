@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
 
+import { stripLocale } from "@/i18n/config";
 import { QUICK_SWITCH_EVENT } from "@/lib/rail";
 import type { TripLink } from "@/lib/trips/queries";
 
@@ -33,7 +34,8 @@ export function SidebarNav({ trips }: Props) {
 }
 
 function CurrentNav({ trips }: Props) {
-  return <NavLinks path={usePathname()} trips={trips} />;
+  // Compare app paths: "/ja/trips" is "/trips" on a Japanese page.
+  return <NavLinks path={stripLocale(usePathname()).path} trips={trips} />;
 }
 
 function NavLinks({ path, trips }: Props & { path: string | null }) {

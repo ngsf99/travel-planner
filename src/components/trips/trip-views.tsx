@@ -3,7 +3,7 @@
 import { ArrowRight, CalendarDays, ChevronRight, MapPin, Users } from "lucide-react";
 import Link from "next/link";
 
-import { countdown, formatDay, formatRange, tripLength } from "@/lib/dates";
+import { countdown, formatDay, formatDayMonth, formatRange, monthShort, tripLength } from "@/lib/dates";
 import { formatMoney, formatMoneyRange } from "@/lib/money";
 import type { TripOverview } from "@/lib/trips/queries";
 
@@ -15,10 +15,8 @@ const STATUS: Partial<Record<TripOverview["status"], { label: string; tone: stri
   failed: { label: "Failed", tone: "badge-danger" },
 };
 
-const MONTH = (iso: string) =>
-  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" }).slice(0, 3);
-const shortDate = (iso: string) =>
-  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+const MONTH = (iso: string) => monthShort(iso);
+const shortDate = (iso: string) => formatDayMonth(iso);
 
 function people(trip: TripOverview) {
   const adults = trip.travelers - trip.children;

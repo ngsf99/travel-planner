@@ -1,7 +1,7 @@
 // Pure: builds an iCalendar file (.ics, RFC 5545) from a trip's plan and its book-ahead list,
 // for Google Calendar, Apple Calendar and Outlook. No I/O.
 
-import { addDays, formatDay, normalizeTime } from "@/lib/dates";
+import { addDays, formatDay, formatDayMonth, normalizeTime } from "@/lib/dates";
 import type { BookAheadRow, ItinerarySnapshot, PlaceInfo, SnapshotActivity, TravelLeg } from "@/lib/trips/types";
 
 /** A whole day, or a wall-clock time in an IANA zone (null zone = "floating": the calendar's own zone). */
@@ -88,7 +88,7 @@ const fromMinutes = (minutes: number) =>
 
 /** "12 Mar" */
 function shortDate(iso: string): string {
-  return new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  return formatDayMonth(iso);
 }
 
 function formatMinutes(minutes: number): string {

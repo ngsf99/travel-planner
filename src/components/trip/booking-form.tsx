@@ -3,6 +3,7 @@
 import { LoaderCircle } from "lucide-react";
 import { useState, useTransition } from "react";
 
+import { formatDayMonth } from "@/lib/dates";
 import { formatMoneyExact } from "@/lib/money";
 import { removeBooking, saveBooking } from "@/lib/trips/actions";
 import {
@@ -26,7 +27,7 @@ export const PAY_AT_LABEL: Record<PayAt, string> = {
 
 /** "9 Apr" from "2027-04-09". */
 export function shortDate(iso: string): string {
-  return new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  return formatDayMonth(iso);
 }
 
 /** "Paid ✓", "¥23,000 due 9 Apr at check-in", "Overdue: €40 due 2 Mar". */

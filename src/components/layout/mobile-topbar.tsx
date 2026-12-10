@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { signOut } from "@/lib/auth/actions";
 
+import { LanguageSwitcher } from "./language-switcher";
 import { Logo } from "./logo";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -23,6 +24,7 @@ export function MobileTopbar({ nav }: { nav: React.ReactNode }) {
       <div className="flex h-(--topbar-h) items-center justify-between gap-2 px-(--page-gutter)">
         <Logo href="/trips" />
         <div className="flex items-center gap-1">
+          <LanguageSwitcher />
           <ThemeToggle />
           <Link href="/trips/new" className="btn btn-soft btn-icon" title="New trip" onClick={close}>
             <Plus className="size-4" aria-hidden />

@@ -12,7 +12,7 @@ import { getTripWorkspace } from "@/lib/trips/queries";
 import { PrintButton } from "./print-button";
 
 /** A one-page budget summary, laid out for printing or saving as PDF. */
-export default function BudgetSummaryPage({ params }: PageProps<"/trips/[id]/budget">) {
+export default function BudgetSummaryPage({ params }: PageProps<"/[lang]/trips/[id]/budget">) {
   return (
     <div className="container-narrow py-2">
       <Suspense fallback={<div className="skeleton h-96 w-full" />}>
@@ -22,7 +22,7 @@ export default function BudgetSummaryPage({ params }: PageProps<"/trips/[id]/bud
   );
 }
 
-async function Summary({ params }: { params: PageProps<"/trips/[id]/budget">["params"] }) {
+async function Summary({ params }: { params: PageProps<"/[lang]/trips/[id]/budget">["params"] }) {
   const { id } = await params;
   const user = await requireUser(`/trips/${id}/budget`);
   const data = await getTripWorkspace(id, user.id);

@@ -7,6 +7,7 @@ import { signOut } from "@/lib/auth/actions";
 import { getSession } from "@/lib/auth/session";
 import { listTripLinks } from "@/lib/trips/queries";
 
+import { LanguageSwitcher } from "./language-switcher";
 import { Logo } from "./logo";
 import { QuickSwitch } from "./quick-switch";
 import { RailToggle } from "./rail-toggle";
@@ -30,7 +31,10 @@ export function AppSidebar() {
         <RailNav />
       </div>
       <div className="flex flex-col gap-2 p-2">
-        <ThemeToggle variant="row" />
+        <div className="flex flex-col gap-1">
+          <LanguageSwitcher variant="row" />
+          <ThemeToggle variant="row" />
+        </div>
         <Suspense fallback={<div className="skeleton h-12" />}>
           <SidebarUser />
         </Suspense>

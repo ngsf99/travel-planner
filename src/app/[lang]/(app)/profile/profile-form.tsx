@@ -4,6 +4,8 @@
 import { Check, LoaderCircle } from "lucide-react";
 import { useActionState, useState } from "react";
 
+import { LanguageSwitcher } from "@/components/layout/language-switcher";
+import { useT } from "@/i18n/client";
 import { type ProfileFormState, saveProfile } from "@/lib/trips/actions";
 import { CURRENCIES, PACES, PROFILE_FIELDS, type TravelerProfile } from "@/lib/trips/types";
 
@@ -169,6 +171,8 @@ export function ProfileForm({
               <Check className="size-4" aria-hidden /> Everything is filled in
             </p>
           )}
+
+          <LanguageField />
         </aside>
         <div className="grid min-w-0 gap-4">
           <Section
@@ -385,6 +389,20 @@ function Field({
         {label}
       </label>
       {children}
+    </div>
+  );
+}
+
+/** The app's language. Saved on its own when changed (a cookie, then the page reloads in it). */
+function LanguageField() {
+  const { t } = useT();
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor="language" className="label">
+        {t.language.label}
+      </label>
+      <LanguageSwitcher variant="field" />
+      <p className="hint">{t.language.hint}</p>
     </div>
   );
 }

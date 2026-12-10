@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { LanguageSwitcher } from "./language-switcher";
 import { Logo } from "./logo";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -10,6 +11,7 @@ export function MarketingHeader() {
       <div className="container-page flex h-(--topbar-h) items-center justify-between">
         <Logo />
         <div className="flex items-center gap-2">
+          <LanguageSwitcher />
           <ThemeToggle />
           <Link href="/trips" className="btn btn-secondary btn-sm">
             Open app

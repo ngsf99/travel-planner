@@ -19,7 +19,7 @@ export const metadata: Metadata = {
 };
 
 /** A trip shared through its read-only link: no sign-in, nothing to edit, no money or chat. */
-export default function SharedTripPage({ params }: PageProps<"/share/[token]">) {
+export default function SharedTripPage({ params }: PageProps<"/[lang]/share/[token]">) {
   return (
     <>
       <header className="sticky top-0 z-30 bg-canvas/85 backdrop-blur">
@@ -40,7 +40,7 @@ export default function SharedTripPage({ params }: PageProps<"/share/[token]">) 
   );
 }
 
-async function SharedTrip({ params }: { params: PageProps<"/share/[token]">["params"] }) {
+async function SharedTrip({ params }: { params: PageProps<"/[lang]/share/[token]">["params"] }) {
   const { token } = await params;
   const data = await getSharedTrip(token);
   if (!data) notFound();
