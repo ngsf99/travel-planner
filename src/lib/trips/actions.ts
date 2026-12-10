@@ -10,7 +10,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { localePath } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries";
-import { fmt } from "@/i18n/format";
+import { fmt, type Vars } from "@/i18n/format";
 import { getRequestLocale, getRequestT } from "@/i18n/server";
 import { activities, chatMessages, travelerProfiles, tripBookings, tripExpenses, trips, tripVersions } from "@/db/schema";
 import { suggestClothing } from "@/lib/ai/clothing";
@@ -19,6 +19,7 @@ import { readTripRequest } from "@/lib/ai/intake";
 import type { TripRequestOutput } from "@/lib/ai/schemas";
 import { requireUser } from "@/lib/auth/session";
 import { isIsoDate, tripLength } from "@/lib/dates";
+import { type ErrorKey, errorText, issueText } from "@/lib/errors";
 import { hoursMissing } from "@/lib/hours/check";
 import { type LatLng, placeHours, placesConfigured, saveHours, searchPlace } from "@/lib/places/google";
 import { RoutesError } from "@/lib/routes/google";
@@ -28,7 +29,7 @@ import { fillExtras, saveExtras } from "@/lib/budget/extras";
 import { fillStopEstimates, stopRequests } from "@/lib/budget/stops";
 import { fillBookAhead, saveBookAhead } from "@/lib/book-ahead/fill";
 import { mainCurrency } from "@/lib/budget/summary";
-import { mainArea, typicalTemperatures, WeatherError } from "@/lib/weather/open-meteo";
+import { mainArea, typicalTemperatures } from "@/lib/weather/open-meteo";
 import { deleteTripCalendar, GoogleCalendarError, syncTripCalendar } from "@/lib/calendar/google";
 import { bookingReminderEvents, stopEvents, todayIn } from "@/lib/calendar/ics";
 import { tripTimeZone } from "@/lib/calendar/trip";
@@ -165,7 +166,7 @@ export async function deleteTrip(tripId: string) {
 export async function undoChange(tripId: string, messageId: string): Promise<{ error?: string }> {
   const user = await requireUser(`/trips/${tripId}`);
   const trip = await getOwnedTrip(tripId, user.id);
-  if (!trip) return { error: "Trip not found." };
+  if (!trip) return { error: await fail("tripNotFound") };
 
   const [message] = await db
     .select()
@@ -173,7 +174,7 @@ export async function undoChange(tripId: string, messageId: string): Promise<{ e
     .where(and(eq(chatMessages.id, messageId), eq(chatMessages.tripId, trip.id)))
     .limit(1);
   if (!message || message.role !== "assistant" || message.undone || !message.versionId) {
-    return { error: "That change can't be undone." };
+    return { error: await fail("cantUndo") };
   }
 
   // Undo only the latest change; later changes were built on top of it. Compare ids, not
@@ -191,14 +192,14 @@ export async function undoChange(tripId: string, messageId: string): Promise<{ e
     )
     .orderBy(desc(chatMessages.createdAt))
     .limit(1);
-  if (latest?.id !== message.id) return { error: "Only the most recent change can be undone." };
+  if (latest?.id !== message.id) return { error: await fail("onlyLatestUndo") };
 
   const [version] = await db
     .select({ snapshot: tripVersions.snapshot })
     .from(tripVersions)
     .where(and(eq(tripVersions.id, message.versionId), eq(tripVersions.tripId, trip.id)))
     .limit(1);
-  if (!version) return { error: "The saved version is missing." };
+  if (!version) return { error: await fail("versionMissing") };
 
   await saveSnapshot(trip.id, version.snapshot);
   await db.update(chatMessages).set({ undone: true }).where(eq(chatMessages.id, message.id));
@@ -252,10 +253,10 @@ export type WeatherResult = { weather: TripWeather } | { error: string };
 export async function loadTripWeather(tripId: string): Promise<WeatherResult> {
   const user = await requireUser(`/trips/${tripId}`);
   const trip = await getOwnedTrip(tripId, user.id);
-  if (!trip) return { error: "Trip not found." };
+  if (!trip) return { error: await fail("tripNotFound") };
   const saved = toTripMeta(trip).weather;
   if (saved) return { weather: saved };
-  if (trip.status !== "ready") return { error: "Plan the trip first." };
+  if (trip.status !== "ready") return { error: await fail("planFirst") };
 
   try {
     const snapshot = await loadSnapshot(trip);
@@ -271,7 +272,7 @@ export async function loadTripWeather(tripId: string): Promise<WeatherResult> {
       const place = await searchPlace(trip.destination);
       if (place) point = { lat: place.lat, lng: place.lng };
     }
-    if (!point) return { error: "Couldn't find this destination on the map, so there's no weather for it." };
+    if (!point) return { error: await fail("noWeatherPlace") };
 
     const today = new Date().toISOString().slice(0, 10);
     const temps = await typicalTemperatures(point, trip.startDate, trip.endDate, today);
@@ -291,8 +292,18 @@ export async function loadTripWeather(tripId: string): Promise<WeatherResult> {
     return { weather };
   } catch (error) {
     console.error("[weather]", error);
-    return { error: error instanceof WeatherError ? error.message : describeAiFailure(error) };
+    return { error: await aiReason(error) };
   }
+}
+
+/** An error for the page, in its language (the locale cookie). */
+async function fail(code: ErrorKey, vars?: Vars): Promise<string> {
+  return errorText(code, (await getRequestT()).t, vars);
+}
+
+/** What went wrong with an AI, Google or weather call, in the page's language. */
+async function aiReason(error: unknown): Promise<string> {
+  return describeAiFailure(error, (await getRequestT()).t);
 }
 
 const tidyList = (items: string[], max: number) =>
@@ -311,7 +322,7 @@ const fillsInFlight = new Map<string, Promise<void>>();
 export async function fillTravelTimes(tripId: string): Promise<{ error?: string }> {
   const user = await requireUser(`/trips/${tripId}`);
   const trip = await getOwnedTrip(tripId, user.id);
-  if (!trip) return { error: "Trip not found." };
+  if (!trip) return { error: await fail("tripNotFound") };
   if (trip.status !== "ready" || !placesConfigured()) return {};
 
   try {
@@ -331,10 +342,10 @@ export async function fillTravelTimes(tripId: string): Promise<{ error?: string 
     return {
       error:
         error instanceof RoutesError
-          ? error.message
+          ? await aiReason(error)
           : error instanceof AiError
-            ? `Couldn't estimate train and bus routes: ${error.message}`
-            : "Couldn't get some travel times. Try reloading the page.",
+            ? await fail("transitEstimate", { reason: await aiReason(error) })
+            : await fail("travelTimes"),
     };
   }
 }
@@ -346,7 +357,7 @@ export async function fillTravelTimes(tripId: string): Promise<{ error?: string 
 export async function fillOpeningHours(tripId: string): Promise<{ error?: string }> {
   const user = await requireUser(`/trips/${tripId}`);
   const trip = await getOwnedTrip(tripId, user.id);
-  if (!trip) return { error: "Trip not found." };
+  if (!trip) return { error: await fail("tripNotFound") };
   if (trip.status !== "ready" || !placesConfigured()) return {};
 
   const snapshot = await loadSnapshot(trip);
@@ -361,7 +372,7 @@ export async function fillOpeningHours(tripId: string): Promise<{ error?: string
       }),
     );
   }
-  return failed ? { error: "Couldn't get opening hours for some stops. Try reloading the page." } : {};
+  return failed ? { error: await fail("openingHours") } : {};
 }
 
 const costFillsInFlight = new Map<string, Promise<void>>();
@@ -373,7 +384,7 @@ const costFillsInFlight = new Map<string, Promise<void>>();
 export async function fillCostEstimates(tripId: string): Promise<{ error?: string }> {
   const user = await requireUser(`/trips/${tripId}`);
   const trip = await getOwnedTrip(tripId, user.id);
-  if (!trip) return { error: "Trip not found." };
+  if (!trip) return { error: await fail("tripNotFound") };
   if (trip.status !== "ready") return {};
 
   try {
@@ -388,22 +399,22 @@ export async function fillCostEstimates(tripId: string): Promise<{ error?: strin
     return {};
   } catch (error) {
     console.error("[costs]", error);
-    return { error: `Couldn't read the costs in your plan: ${describeAiFailure(error)}` };
+    return { error: await fail("readCosts", { reason: await aiReason(error) }) };
   }
 }
 
 const BudgetInput = z.object({
   amount: z.number().positive().max(1_000_000_000).nullable(),
-  currency: z.string().refine(isCurrency, "Pick a currency from the list."),
+  currency: z.string().refine(isCurrency, "pickCurrency"),
 });
 
 /** Sets (or, with a null amount, clears) the traveler's budget for the whole trip. */
 export async function setTripBudget(tripId: string, input: unknown): Promise<{ error?: string }> {
   const user = await requireUser(`/trips/${tripId}`);
   const trip = await getOwnedTrip(tripId, user.id);
-  if (!trip) return { error: "Trip not found." };
+  if (!trip) return { error: await fail("tripNotFound") };
   const parsed = BudgetInput.safeParse(input);
-  if (!parsed.success) return { error: "Enter an amount above zero." };
+  if (!parsed.success) return { error: await fail("amountAboveZero") };
 
   const { amount, currency } = parsed.data;
   await db
@@ -424,7 +435,7 @@ const extrasFillsInFlight = new Map<string, Promise<void>>();
 export async function fillTripExtras(tripId: string): Promise<{ error?: string }> {
   const user = await requireUser(`/trips/${tripId}`);
   const trip = await getOwnedTrip(tripId, user.id);
-  if (!trip) return { error: "Trip not found." };
+  if (!trip) return { error: await fail("tripNotFound") };
   if (trip.status !== "ready") return {};
 
   try {
@@ -445,7 +456,7 @@ export async function fillTripExtras(tripId: string): Promise<{ error?: string }
     return {};
   } catch (error) {
     console.error("[extras]", error);
-    return { error: `Couldn't estimate getting there, the stay and daily costs: ${describeAiFailure(error)}` };
+    return { error: await fail("tripCosts", { reason: await aiReason(error) }) };
   }
 }
 
@@ -456,7 +467,7 @@ const ESTIMATE_IDS = EXTRA_KINDS.filter((kind) => kind !== "custom") as [
 
 const BasisInput = z.object({
   amount: z.number().min(0).max(1_000_000_000),
-  currency: z.string().refine(isCurrency, "Pick a currency from the list."),
+  currency: z.string().refine(isCurrency, "pickCurrency"),
   per: z.enum(["person", "group"]),
   unit: z.enum(COST_UNITS),
 });
@@ -492,9 +503,9 @@ const toBasis = (input: z.infer<typeof BasisInput>): CostBasis => ({
 export async function updateTripCosts(tripId: string, input: unknown): Promise<{ error?: string }> {
   const user = await requireUser(`/trips/${tripId}`);
   const trip = await getOwnedTrip(tripId, user.id);
-  if (!trip) return { error: "Trip not found." };
+  if (!trip) return { error: await fail("tripNotFound") };
   const parsed = CostChange.safeParse(input);
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the amount and try again." };
+  if (!parsed.success) return { error: issueText(parsed.error.issues[0]?.message, "checkAmount", (await getRequestT()).t) };
 
   const change = parsed.data;
   const current = trip.extraCosts ?? {};
@@ -514,7 +525,7 @@ export async function updateTripCosts(tripId: string, input: unknown): Promise<{
       const items = current.items ?? [];
       const item = { id: change.id ?? randomUUID().slice(0, 8), label: change.label, basis: toBasis(change.basis) };
       const exists = items.some((i) => i.id === item.id);
-      if (!exists && items.length >= MAX_ITEMS) return { error: `You can add up to ${MAX_ITEMS} items.` };
+      if (!exists && items.length >= MAX_ITEMS) return { error: await fail("maxItems", { max: MAX_ITEMS }) };
       await saveExtras(trip.id, { items: exists ? items.map((i) => (i.id === item.id ? item : i)) : [...items, item] });
       break;
     }
@@ -545,9 +556,9 @@ const StopCostInput = z.object({ activityId: z.string().uuid(), text: z.string()
 export async function setStopCost(tripId: string, input: unknown): Promise<{ error?: string }> {
   const user = await requireUser(`/trips/${tripId}`);
   const trip = await getOwnedTrip(tripId, user.id);
-  if (!trip) return { error: "Trip not found." };
+  if (!trip) return { error: await fail("tripNotFound") };
   const parsed = StopCostInput.safeParse(input);
-  if (!parsed.success) return { error: "Keep the price under 120 characters." };
+  if (!parsed.success) return { error: await fail("priceTooLong") };
 
   const { activityId, text: costText } = parsed.data;
   const [updated] = await db
@@ -555,7 +566,7 @@ export async function setStopCost(tripId: string, input: unknown): Promise<{ err
     .set({ costEstimate: costText || null })
     .where(and(eq(activities.id, activityId), eq(activities.tripId, trip.id)))
     .returning({ id: activities.id });
-  if (!updated) return { error: "That stop isn't in this trip any more." };
+  if (!updated) return { error: await fail("stopGone") };
   // A new updatedAt so the page reads the new price even if another one is still pending.
   await db.update(trips).set({ updatedAt: new Date() }).where(eq(trips.id, trip.id));
   refresh();
@@ -571,7 +582,7 @@ const stopFillsInFlight = new Map<string, Promise<void>>();
 export async function fillStopGuesses(tripId: string): Promise<{ error?: string }> {
   const user = await requireUser(`/trips/${tripId}`);
   const trip = await getOwnedTrip(tripId, user.id);
-  if (!trip) return { error: "Trip not found." };
+  if (!trip) return { error: await fail("tripNotFound") };
   if (trip.status !== "ready") return {};
 
   try {
@@ -592,7 +603,7 @@ export async function fillStopGuesses(tripId: string): Promise<{ error?: string 
     return {};
   } catch (error) {
     console.error("[stops]", error);
-    return { error: `Couldn't estimate the missing prices: ${describeAiFailure(error)}` };
+    return { error: await fail("missingPrices", { reason: await aiReason(error) }) };
   }
 }
 
@@ -606,9 +617,9 @@ const TravelersInput = z.object({
 export async function setTravelers(tripId: string, input: unknown): Promise<{ error?: string }> {
   const user = await requireUser(`/trips/${tripId}`);
   const trip = await getOwnedTrip(tripId, user.id);
-  if (!trip) return { error: "Trip not found." };
+  if (!trip) return { error: await fail("tripNotFound") };
   const parsed = TravelersInput.safeParse(input);
-  if (!parsed.success) return { error: "Check the number of adults and the children's ages." };
+  if (!parsed.success) return { error: await fail("checkTravelers") };
 
   const { adults, childAges, names } = parsed.data;
   await db
@@ -630,12 +641,12 @@ const BookingInput = z.object({
   itemKey: z.string().regex(/^(stop|cost):[\w-]{1,64}$/),
   label: z.string().trim().min(1).max(120),
   amount: z.number().min(0).max(1_000_000_000),
-  currency: z.string().refine(isCurrency, "Pick a currency from the list."),
+  currency: z.string().refine(isCurrency, "pickCurrency"),
   per: z.enum(["person", "group"]),
   unit: z.enum(COST_UNITS),
   paidStatus: z.enum(PAID_STATUSES),
   paidAmount: z.number().min(0).max(1_000_000_000),
-  dueDate: z.string().refine(isIsoDate, "Pick a valid date.").nullable(),
+  dueDate: z.string().refine(isIsoDate, "pickDate").nullable(),
   payAt: z.enum(PAY_AT).nullable(),
   method: z.enum(PAY_METHODS).nullable(),
   paidBy: z.string().regex(PERSON_ID).nullable(),
@@ -647,9 +658,9 @@ const BookingInput = z.object({
 export async function saveBooking(tripId: string, input: unknown): Promise<{ error?: string }> {
   const user = await requireUser(`/trips/${tripId}`);
   const trip = await getOwnedTrip(tripId, user.id);
-  if (!trip) return { error: "Trip not found." };
+  if (!trip) return { error: await fail("tripNotFound") };
   const parsed = BookingInput.safeParse(input);
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the booking and try again." };
+  if (!parsed.success) return { error: issueText(parsed.error.issues[0]?.message, "checkBooking", (await getRequestT()).t) };
 
   const booking = parsed.data;
   if (booking.itemKey.startsWith("stop:")) {
@@ -659,7 +670,7 @@ export async function saveBooking(tripId: string, input: unknown): Promise<{ err
       .from(activities)
       .where(and(eq(activities.id, activityId), eq(activities.tripId, trip.id)))
       .limit(1);
-    if (!found) return { error: "That stop isn't in this trip any more." };
+    if (!found) return { error: await fail("stopGone") };
   }
   const values = {
     label: booking.label,
@@ -688,7 +699,7 @@ export async function saveBooking(tripId: string, input: unknown): Promise<{ err
 export async function removeBooking(tripId: string, itemKey: string): Promise<{ error?: string }> {
   const user = await requireUser(`/trips/${tripId}`);
   const trip = await getOwnedTrip(tripId, user.id);
-  if (!trip) return { error: "Trip not found." };
+  if (!trip) return { error: await fail("tripNotFound") };
   await db.delete(tripBookings).where(and(eq(tripBookings.tripId, trip.id), eq(tripBookings.itemKey, itemKey)));
   refresh();
   return {};
@@ -701,12 +712,12 @@ const ExpenseInput = z.object({
   label: z.string().trim().min(1).max(120),
   category: z.enum(EXPENSE_CATEGORIES),
   amount: z.number().positive().max(1_000_000_000),
-  currency: z.string().refine(isCurrency, "Pick a currency from the list."),
+  currency: z.string().refine(isCurrency, "pickCurrency"),
   activityId: z.string().uuid().nullable(),
   paidBy: z.string().regex(PERSON_ID),
   shares: z
     .record(z.string().regex(PERSON_ID), z.number().min(0).max(1_000_000_000))
-    .refine((shares) => Object.values(shares).some((w) => w > 0), "Pick at least one person to split with."),
+    .refine((shares) => Object.values(shares).some((w) => w > 0), "pickSplit"),
   method: z.enum(PAY_METHODS).nullable(),
   note: z.string().trim().max(500),
 });
@@ -715,9 +726,9 @@ const ExpenseInput = z.object({
 export async function saveExpense(tripId: string, input: unknown): Promise<{ error?: string }> {
   const user = await requireUser(`/trips/${tripId}`);
   const trip = await getOwnedTrip(tripId, user.id);
-  if (!trip) return { error: "Trip not found." };
+  if (!trip) return { error: await fail("tripNotFound") };
   const parsed = ExpenseInput.safeParse(input);
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the amount and try again." };
+  if (!parsed.success) return { error: issueText(parsed.error.issues[0]?.message, "checkAmount", (await getRequestT()).t) };
 
   const { id, ...expense } = parsed.data;
   const values = { ...expense, note: expense.note || null };
@@ -727,7 +738,7 @@ export async function saveExpense(tripId: string, input: unknown): Promise<{ err
       .set(values)
       .where(and(eq(tripExpenses.id, id), eq(tripExpenses.tripId, trip.id)))
       .returning({ id: tripExpenses.id });
-    if (!updated) return { error: "That entry isn't in this trip any more." };
+    if (!updated) return { error: await fail("entryGone") };
   } else {
     await db.insert(tripExpenses).values({ tripId: trip.id, ...values });
   }
@@ -738,8 +749,8 @@ export async function saveExpense(tripId: string, input: unknown): Promise<{ err
 export async function deleteExpense(tripId: string, expenseId: string): Promise<{ error?: string }> {
   const user = await requireUser(`/trips/${tripId}`);
   const trip = await getOwnedTrip(tripId, user.id);
-  if (!trip) return { error: "Trip not found." };
-  if (!isUuid(expenseId)) return { error: "That entry isn't in this trip any more." };
+  if (!trip) return { error: await fail("tripNotFound") };
+  if (!isUuid(expenseId)) return { error: await fail("entryGone") };
   await db.delete(tripExpenses).where(and(eq(tripExpenses.id, expenseId), eq(tripExpenses.tripId, trip.id)));
   refresh();
   return {};
@@ -751,7 +762,7 @@ const bookAheadInFlight = new Map<string, Promise<void>>();
 export async function fillBookAheadAdvice(tripId: string): Promise<{ error?: string }> {
   const user = await requireUser(`/trips/${tripId}`);
   const trip = await getOwnedTrip(tripId, user.id);
-  if (!trip) return { error: "Trip not found." };
+  if (!trip) return { error: await fail("tripNotFound") };
   if (trip.status !== "ready") return {};
 
   try {
@@ -768,7 +779,7 @@ export async function fillBookAheadAdvice(tripId: string): Promise<{ error?: str
     return {};
   } catch (error) {
     console.error("[book-ahead]", error);
-    return { error: `Couldn't work out what to book ahead: ${describeAiFailure(error)}` };
+    return { error: await fail("bookAhead", { reason: await aiReason(error) }) };
   }
 }
 
@@ -778,9 +789,9 @@ const DismissInput = z.object({ key: z.string().regex(/^(stop|cost):[\w-]{1,64}$
 export async function setBookAheadDismissed(tripId: string, input: unknown): Promise<{ error?: string }> {
   const user = await requireUser(`/trips/${tripId}`);
   const trip = await getOwnedTrip(tripId, user.id);
-  if (!trip) return { error: "Trip not found." };
+  if (!trip) return { error: await fail("tripNotFound") };
   const parsed = DismissInput.safeParse(input);
-  if (!parsed.success) return { error: "That item isn't on the list any more." };
+  if (!parsed.success) return { error: await fail("itemGone") };
 
   const { key, dismissed } = parsed.data;
   const current = new Set(trip.bookAhead?.dismissed ?? []);
@@ -801,8 +812,8 @@ export async function setTripSharing(
 ): Promise<{ token: string | null } | { error: string }> {
   const user = await requireUser(`/trips/${tripId}`);
   const trip = await getOwnedTrip(tripId, user.id);
-  if (!trip) return { error: "Trip not found." };
-  if (mode !== "off" && trip.status !== "ready") return { error: "Share the trip once the plan is ready." };
+  if (!trip) return { error: await fail("tripNotFound") };
+  if (mode !== "off" && trip.status !== "ready") return { error: await fail("shareWhenReady") };
   if (mode === "on" && trip.shareToken) return { token: trip.shareToken };
 
   const token = mode === "off" ? null : randomBytes(24).toString("base64url");
@@ -823,22 +834,23 @@ export type GoogleCalendarResult =
  */
 export async function syncGoogleCalendar(tripId: string, input: { reminders: boolean }): Promise<GoogleCalendarResult> {
   const user = await requireUser(`/trips/${tripId}`);
-  const data = await getTripWorkspace(tripId, user.id);
-  if (!data) return { error: "Trip not found.", reason: "other" };
-  if (data.trip.status !== "ready") return { error: "Add the trip once the plan is ready.", reason: "other" };
+  const words = await getRequestT();
+  const data = await getTripWorkspace(tripId, user.id, words);
+  if (!data) return { error: await fail("tripNotFound"), reason: "other" };
+  if (data.trip.status !== "ready") return { error: await fail("calendarWhenReady"), reason: "other" };
 
   try {
     const zone = await tripTimeZone(data.snapshot, data.places);
     const today = todayIn(zone);
     const events = [
-      ...stopEvents({ snapshot: data.snapshot, places: data.places, travel: data.travel, zone }),
-      ...(input.reminders ? bookingReminderEvents({ tripId, rows: data.bookAhead.rows, today, zone }) : []),
+      ...stopEvents({ snapshot: data.snapshot, places: data.places, travel: data.travel, zone, words }),
+      ...(input.reminders ? bookingReminderEvents({ tripId, rows: data.bookAhead.rows, today, zone, words }) : []),
     ];
     const result = await syncTripCalendar({
       userId: user.id,
       calendarId: data.trip.googleCalendar?.id ?? null,
       title: data.trip.title,
-      destination: data.trip.destination,
+      description: fmt(words.t.trip.calendar.description, { destination: data.trip.destination }),
       zone,
       events,
     });
@@ -849,9 +861,9 @@ export async function syncGoogleCalendar(tripId: string, input: { reminders: boo
     refresh();
     return { ok: true, added: result.added, updated: result.updated, removed: result.removed };
   } catch (error) {
-    if (error instanceof GoogleCalendarError) return { error: error.message, reason: error.kind };
+    if (error instanceof GoogleCalendarError) return { error: await fail(error.code), reason: error.kind };
     console.error("[gcal] sync failed:", error);
-    return { error: "Couldn't reach Google Calendar. Check your connection and try again.", reason: "other" };
+    return { error: await fail("calendarUnreachable"), reason: "other" };
   }
 }
 
@@ -859,14 +871,14 @@ export async function syncGoogleCalendar(tripId: string, input: { reminders: boo
 export async function removeGoogleCalendar(tripId: string): Promise<{ error?: string; reason?: "connect" | "api" | "other" }> {
   const user = await requireUser(`/trips/${tripId}`);
   const trip = await getOwnedTrip(tripId, user.id);
-  if (!trip) return { error: "Trip not found." };
+  if (!trip) return { error: await fail("tripNotFound") };
   if (trip.googleCalendarId) {
     try {
       await deleteTripCalendar(user.id, trip.googleCalendarId);
     } catch (error) {
-      if (error instanceof GoogleCalendarError) return { error: error.message, reason: error.kind };
+      if (error instanceof GoogleCalendarError) return { error: await fail(error.code), reason: error.kind };
       console.error("[gcal] remove failed:", error);
-      return { error: "Couldn't reach Google Calendar. Try again." };
+      return { error: await fail("calendarRetry") };
     }
   }
   await db

@@ -129,7 +129,7 @@ export function TripWorkspace({
     ![budgetStatus, extrasStatus, stopsStatus].includes("loading");
   const mid = (m: Money) => (m.min + m.max) / 2;
   const savings = settled ? mid(cheaper.total) - mid(budget.total) : null;
-  const issues = useMemo(() => hoursIssues(snapshot, places), [snapshot, places]);
+  const issues = useMemo(() => hoursIssues(snapshot, places, t.trip.hours), [snapshot, places, t]);
   const issueDays = useMemo(
     () => new Set(snapshot.days.filter((d) => d.activities.some((a) => issues[a.id])).map((d) => d.dayNumber)),
     [snapshot, issues],
@@ -313,7 +313,7 @@ export function TripWorkspace({
             onFix: (activity) => {
               const issue = issues[activity.id];
               const place = activity.placeId ? places[activity.placeId] : undefined;
-              if (!issue || !chatSend.current?.(hoursFixMessage(day, activity, place, issue))) return;
+              if (!issue || !chatSend.current?.(hoursFixMessage(day, activity, place, issue, t.trip.hours, locale))) return;
               setHoursFixSent((prev) => ({
                 updatedAt: trip.updatedAt,
                 ids: [...(prev.updatedAt === trip.updatedAt ? prev.ids : []), activity.id],

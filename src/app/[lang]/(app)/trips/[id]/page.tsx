@@ -27,7 +27,11 @@ export default function TripPage({ params }: PageProps<"/[lang]/trips/[id]">) {
 async function Trip({ params }: { params: PageProps<"/[lang]/trips/[id]">["params"] }) {
   const { id } = await params;
   const user = await requireUser(`/trips/${id}`);
-  const [data, calendarConnected] = await Promise.all([getTripWorkspace(id, user.id), hasCalendarAccess(user.id)]);
+  const { t, locale } = await getT();
+  const [data, calendarConnected] = await Promise.all([
+    getTripWorkspace(id, user.id, { t, locale }),
+    hasCalendarAccess(user.id),
+  ]);
   if (!data) notFound();
 
   const { trip } = data;
@@ -35,7 +39,6 @@ async function Trip({ params }: { params: PageProps<"/[lang]/trips/[id]">["param
   const start = new Date(`${trip.startDate}T00:00:00Z`);
   const children = data.budget.childAges.length;
   const adults = Math.max(1, trip.travelers - children);
-  const { t, locale } = await getT();
   const h = t.trip.header;
   const when = countdownText(countdown(trip.startDate, trip.endDate, new Date().toISOString().slice(0, 10)), t, locale);
 

@@ -9,7 +9,11 @@ export type ProgressEvent =
  * Server side: runs `work` and streams its events. The work keeps going if the browser
  * disconnects, so a generation that's underway still gets saved.
  */
-export function ndjsonResponse(work: (send: (event: ProgressEvent) => void) => Promise<void>): Response {
+export function ndjsonResponse(
+  /** Shown if `work` throws, in the page's language. */
+  fallbackError: string,
+  work: (send: (event: ProgressEvent) => void) => Promise<void>,
+): Response {
   const encoder = new TextEncoder();
   let open = true;
 
@@ -26,7 +30,7 @@ export function ndjsonResponse(work: (send: (event: ProgressEvent) => void) => P
       work(send)
         .catch((error: unknown) => {
           console.error("[stream]", error);
-          send({ type: "error", message: "Something went wrong. Check the server log and try again." });
+          send({ type: "error", message: fallbackError });
         })
         .finally(() => {
           if (!open) return;

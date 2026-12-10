@@ -1,5 +1,7 @@
 // The budget as a spreadsheet (CSV): estimate, per day, bookings, spending and settle-up.
 
+import type { Dictionary } from "@/i18n/dictionaries";
+import { fmt } from "@/i18n/format";
 import type { BudgetSummary, ItinerarySnapshot, SpendingSummary } from "@/lib/trips/types";
 
 type Cell = string | number | null | undefined;
@@ -10,8 +12,6 @@ const cell = (value: Cell) => {
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 };
 
-const SOURCE = { estimate: "estimate", you: "your amount", booked: "booked" } as const;
-
 export function budgetCsv(input: {
   title: string;
   destination: string;
@@ -20,40 +20,60 @@ export function budgetCsv(input: {
   budget: BudgetSummary;
   spending: SpendingSummary | null;
   snapshot: ItinerarySnapshot;
+  /** The page's language, for headings and labels (numbers and dates stay plain). */
+  t: Dictionary;
 }): string {
-  const { budget, spending } = input;
+  const { budget, spending, t } = input;
+  const w = t.trip.budget.csv;
+  const src = w.source;
   const currency = budget.currency ?? "";
   const rows: Cell[][] = [];
   const blank = () => rows.push([]);
   const name = (id: string) => spending?.people.find((p) => p.id === id)?.name ?? id;
   const stopTitle = new Map(input.snapshot.days.flatMap((d) => d.activities.map((a) => [a.id, a.title])));
 
-  rows.push(["Trip", input.title], ["Destination", input.destination], ["Dates", `${input.startDate} to ${input.endDate}`]);
-  rows.push(["Travelers", budget.travelers], ["Currency", currency]);
-  if (budget.target) rows.push(["Your budget", budget.target.amount, budget.target.currency]);
+  rows.push(
+    [w.trip, input.title],
+    [w.destination, input.destination],
+    [w.dates, fmt(w.datesValue, { start: input.startDate, end: input.endDate })],
+  );
+  rows.push([w.travelers, budget.travelers], [w.currency, currency]);
+  if (budget.target) rows.push([w.yourBudget, budget.target.amount, budget.target.currency]);
   blank();
 
-  rows.push(["Estimate (whole group)"], ["Item", "Details", "Low", "High", "Source"]);
-  rows.push(["Stops in your plan", `${budget.priced} priced, ${budget.estimated} estimated, ${budget.free} free`, budget.stops.min, budget.stops.max, "plan"]);
+  rows.push([w.estimate], w.estimateHead);
+  rows.push([
+    w.stops,
+    fmt(w.stopsDetail, { priced: budget.priced, estimated: budget.estimated, free: budget.free }),
+    budget.stops.min,
+    budget.stops.max,
+    src.plan,
+  ]);
   for (const line of budget.extras) {
     rows.push([
       line.label,
       line.note ?? "",
       line.total?.min ?? null,
       line.total?.max ?? null,
-      line.off ? "not counted" : line.total ? SOURCE[line.source] : "not counted",
+      line.off ? src.off : line.total ? src[line.source] : src.off,
     ]);
   }
   if (budget.cardFee && budget.cardFee.percent > 0) {
-    rows.push(["Card fees", `${budget.cardFee.percent}% on foreign spending`, budget.cardFee.total.min, budget.cardFee.total.max, "your card"]);
+    rows.push([
+      w.cardFees,
+      fmt(w.cardFeesDetail, { percent: budget.cardFee.percent }),
+      budget.cardFee.total.min,
+      budget.cardFee.total.max,
+      src.card,
+    ]);
   }
   if (budget.buffer.percent > 0) {
-    rows.push(["Buffer", `${budget.buffer.percent}%`, budget.buffer.total.min, budget.buffer.total.max, "you"]);
+    rows.push([w.buffer, `${budget.buffer.percent}%`, budget.buffer.total.min, budget.buffer.total.max, src.you]);
   }
-  rows.push(["Total", "", budget.total.min, budget.total.max, ""], ["Per person", "", budget.perPerson.min, budget.perPerson.max, ""]);
+  rows.push([w.total, "", budget.total.min, budget.total.max, ""], [w.perPerson, "", budget.perPerson.min, budget.perPerson.max, ""]);
   blank();
 
-  rows.push(["Per day"], ["Day", "Date", "Per person low", "Per person high", "Spent (group)"]);
+  rows.push([w.perDay], w.perDayHead);
   for (const day of budget.byDay) {
     const date = input.snapshot.days.find((d) => d.dayNumber === day.dayNumber)?.date ?? "";
     const spent = spending?.byDay.find((d) => d.dayNumber === day.dayNumber)?.spent ?? 0;
@@ -61,25 +81,46 @@ export function budgetCsv(input: {
   }
   blank();
 
-  rows.push(["Bookings"], ["Item", "Total", "Currency", "Paid", "Still to pay", "Due", "Paid at", "Card or cash", "Confirmation", "Notes"]);
+  rows.push([w.bookings], w.bookingsHead);
   for (const item of budget.payments.items) {
     const label = item.kind === "stop" ? (stopTitle.get(item.itemKey.slice(5)) ?? item.label) : item.label;
-    rows.push([label, item.total, item.basis.currency, item.paid, item.remaining, item.dueDate, item.payAt, item.method, item.confirmation, item.notes]);
+    rows.push([
+      label,
+      item.total,
+      item.basis.currency,
+      item.paid,
+      item.remaining,
+      item.dueDate,
+      item.payAt ? t.trip.booking.payAt[item.payAt] : null,
+      item.method ? t.trip.booking[item.method] : null,
+      item.confirmation,
+      item.notes,
+    ]);
   }
   blank();
 
-  rows.push(["Spending"], ["Day", "What", "Type", "Amount", "Currency", "Paid by", "For", "Card or cash", "Note"]);
+  rows.push([w.spending], w.spendingHead);
   for (const e of spending?.expenses ?? []) {
     if (e.kind === "settlement") continue;
     const forWhom = Object.keys(e.shares).filter((id) => e.shares[id] > 0).map(name).join(" + ");
-    rows.push([e.dayNumber ?? "before", e.label, e.category, e.amount, e.currency, name(e.paidBy), forWhom, e.method, e.note]);
+    rows.push([
+      e.dayNumber ?? w.before,
+      e.label,
+      t.trip.expense.categories[e.category],
+      e.amount,
+      e.currency,
+      name(e.paidBy),
+      forWhom,
+      e.method ? t.trip.expense[e.method] : null,
+      e.note,
+    ]);
   }
   blank();
 
   if (spending && spending.balances.length > 1) {
-    rows.push([`Settle up (${currency})`], ["Person", "Paid", "Share", "Balance"]);
+    rows.push([fmt(w.settleUp, { currency })], w.settleHead);
     for (const b of spending.balances) rows.push([name(b.personId), b.paid, b.share, b.balance]);
-    for (const t of spending.transfers) rows.push([`${name(t.from)} pays ${name(t.to)}`, t.amount]);
+    for (const x of spending.transfers) rows.push([fmt(w.pays, { from: name(x.from), to: name(x.to) }), x.amount]);
   }
 
   // A byte-order mark so Excel reads ¥, € and accents correctly.

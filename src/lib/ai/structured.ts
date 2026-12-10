@@ -64,13 +64,13 @@ async function claudeStructured<T extends z.ZodType>(request: StructuredRequest<
   logUsage(request.label, message);
 
   if (message.stop_reason === "refusal") {
-    throw new AiError("Claude declined this request. Try rephrasing it.");
+    throw new AiError("aiDeclined", { model: "Claude" });
   }
   if (message.stop_reason === "max_tokens") {
-    throw new AiError("Claude's answer was cut off before it finished. Try a shorter trip or a smaller change.");
+    throw new AiError("aiCutOff");
   }
   if (message.parsed_output == null) {
-    throw new AiError("Claude's answer didn't match the expected format. Please try again.");
+    throw new AiError("aiFormat");
   }
   return message.parsed_output as z.infer<T>;
 }

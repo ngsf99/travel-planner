@@ -13,6 +13,7 @@ import type {
   TripExtras,
 } from "@/lib/trips/types";
 
+import { type BudgetWords, estimateLabel } from "./labels";
 import type { Rates } from "./rates";
 
 /** The currency most of the plan's prices are in, else the trip costs' currency. */
@@ -44,6 +45,8 @@ type Input = {
   bookings: Booking[];
   /** Today, YYYY-MM-DD, for overdue payments. */
   today: string;
+  /** Labels in the page's language; English when left out (prompts). */
+  words?: BudgetWords;
 };
 
 const ZERO: Money = { min: 0, max: 0 };
@@ -56,7 +59,11 @@ const exact = (n: number): Money => ({ min: n, max: n });
 const DAY_TO_DAY = new Set(["getting_around", "meals", "tips"]);
 
 /** The estimates with the traveler's overrides and bookings applied, then the traveler's own items. */
-function resolveLines(extras: TripExtras | null, bookings: Map<string, Booking>): Omit<ExtraLine, "total">[] {
+function resolveLines(
+  extras: TripExtras | null,
+  bookings: Map<string, Booking>,
+  words?: BudgetWords,
+): Omit<ExtraLine, "total">[] {
   const lines: Omit<ExtraLine, "total">[] = [];
   for (const estimate of extras?.estimates ?? []) {
     const booking = bookings.get(`cost:${estimate.id}`);
@@ -64,7 +71,7 @@ function resolveLines(extras: TripExtras | null, bookings: Map<string, Booking>)
     const line = {
       id: estimate.id,
       kind: estimate.id,
-      label: estimate.label,
+      label: estimateLabel(estimate, words),
       note: estimate.note || null,
       estimate,
     };
@@ -241,7 +248,7 @@ export function summarizeBudget(input: Input): BudgetSummary {
   const notBooked: BudgetSummary["payments"]["notBooked"] = [];
   let tipsCash: Money = ZERO;
 
-  const extras: ExtraLine[] = resolveLines(currency ? input.extras : null, bookings).map((line) => {
+  const extras: ExtraLine[] = resolveLines(currency ? input.extras : null, bookings, input.words).map((line) => {
     const { basis } = line;
     if (line.off || !basis) return { ...line, total: null };
     const booked = line.source === "booked";

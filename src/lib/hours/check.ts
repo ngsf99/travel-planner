@@ -1,6 +1,9 @@
 // Opening-hours check: flags stops planned while their place is closed. Pure, no I/O, client-safe.
 // Uses Google's regular weekly hours only, so public holidays and seasonal closures aren't covered.
 
+import type { Locale } from "@/i18n/config";
+import type { Dictionary } from "@/i18n/dictionaries";
+import { fmt } from "@/i18n/format";
 import { formatDay, normalizeTime } from "@/lib/dates";
 import type { ActivityCategory, ItinerarySnapshot, OpeningPeriod, PlaceInfo, SnapshotActivity, SnapshotDay } from "@/lib/trips/types";
 
@@ -18,7 +21,6 @@ const SKIPPED: ActivityCategory[] = ["transport", "lodging"];
 
 const DAY = 24 * 60;
 const WEEK = 7 * DAY;
-const WEEKDAYS = ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"];
 
 type Span = { start: number; end: number };
 
@@ -53,12 +55,16 @@ function weekSpans(periods: OpeningPeriod[]): Span[] | null {
   return merged;
 }
 
+/** The page's words for the messages (`t.trip.hours`); the check runs in the browser. */
+type Words = Dictionary["trip"]["hours"];
+
 /** The problem with visiting a place at these times on this date, or null if it's open throughout. */
 export function checkVisit(
   periods: OpeningPeriod[],
   date: string,
   startTime: string,
   endTime: string | null,
+  w: Words,
 ): HoursIssue | null {
   if (periods.length === 0) return null;
   const spans = weekSpans(periods);
@@ -69,21 +75,21 @@ export function checkVisit(
   const s = dayStart + toMinutes(startTime);
   let e = endTime ? dayStart + toMinutes(endTime) : null;
   if (e !== null && e <= s) e += DAY; // ends after midnight
-  const planned = endTime ? `${startTime}–${endTime}` : `from ${startTime}`;
+  const planned = endTime ? fmt(w.range, { start: startTime, end: endTime }) : fmt(w.from, { start: startTime });
 
   const current = spans.find((span) => span.start <= s && s < span.end);
   if (current) {
     if (e === null || e <= current.end) return null;
     return {
       severity: "warning",
-      message: `Closes at ${clock(current.end)} but planned ${planned}`,
-      short: `Closes ${clock(current.end)}`,
+      message: fmt(w.closesAt, { time: clock(current.end), planned }),
+      short: fmt(w.closesShort, { time: clock(current.end) }),
     };
   }
 
   // Closed at the start time. An opening that started the evening before doesn't count as this day's.
   if (!periods.some((p) => p.open.day === weekday)) {
-    return { severity: "danger", message: `Closed on ${WEEKDAYS[weekday]}`, short: "Closed that day" };
+    return { severity: "danger", message: fmt(w.closedOn, { day: w.weekdays[weekday] }), short: w.closedThatDay };
   }
   const today = spans.filter((span) => span.start >= dayStart && span.start < dayStart + DAY);
   const later = today.find((span) => span.start > s);
@@ -93,22 +99,22 @@ export function checkVisit(
   if (later && earlier) {
     return {
       severity,
-      message: `Closed ${clock(earlier.end)}–${clock(later.start)} but planned ${planned}`,
-      short: `Reopens ${clock(later.start)}`,
+      message: fmt(w.closedBetween, { from: clock(earlier.end), to: clock(later.start), planned }),
+      short: fmt(w.reopensShort, { time: clock(later.start) }),
     };
   }
   if (later) {
     return {
       severity,
-      message: `Opens at ${clock(later.start)} but planned ${planned}`,
-      short: `Opens ${clock(later.start)}`,
+      message: fmt(w.opensAt, { time: clock(later.start), planned }),
+      short: fmt(w.opensShort, { time: clock(later.start) }),
     };
   }
   const close = earlier ?? today.at(-1);
   return {
     severity: "danger",
-    message: close ? `Closes at ${clock(close.end)} but planned ${planned}` : `Closed at ${startTime}`,
-    short: close ? `Closes ${clock(close.end)}` : "Closed then",
+    message: close ? fmt(w.closesAt, { time: clock(close.end), planned }) : fmt(w.closedAt, { time: startTime }),
+    short: close ? fmt(w.closesShort, { time: clock(close.end) }) : w.closedThen,
   };
 }
 
@@ -116,6 +122,7 @@ export function checkVisit(
 export function hoursIssues(
   snapshot: ItinerarySnapshot,
   places: Record<string, PlaceInfo>,
+  w: Words,
 ): Record<string, HoursIssue> {
   const issues: Record<string, HoursIssue> = {};
   for (const day of snapshot.days) {
@@ -124,7 +131,7 @@ export function hoursIssues(
       const periods = places[activity.placeId]?.openingPeriods;
       const start = normalizeTime(activity.startTime);
       if (!periods || !start) continue;
-      const issue = checkVisit(periods, day.date, start, normalizeTime(activity.endTime));
+      const issue = checkVisit(periods, day.date, start, normalizeTime(activity.endTime), w);
       if (issue) issues[activity.id] = issue;
     }
   }
@@ -142,18 +149,28 @@ export function hoursMissing(snapshot: ItinerarySnapshot, places: Record<string,
   return [...ids];
 }
 
-/** The chat message the "Fix" button sends: what clashes, the place's hours, and what to do. */
+/**
+ * The chat message the "Fix" button sends: what clashes, the place's hours, and what to do. In the
+ * page's language, since it shows in the chat as the traveler's own message.
+ */
 export function hoursFixMessage(
   day: SnapshotDay,
   activity: SnapshotActivity,
   place: PlaceInfo | undefined,
   issue: HoursIssue,
+  w: Words,
+  locale: Locale,
 ): string {
-  const when = activity.endTime ? `${activity.startTime}–${activity.endTime}` : `from ${activity.startTime}`;
-  const hours = place?.openingHours.length ? ` Its regular hours: ${place.openingHours.join("; ")}.` : "";
-  return (
-    `Opening hours clash: "${activity.title}" on Day ${day.dayNumber} (${formatDay(day.date)}) is planned ${when}. ` +
-    `${issue.message}.${hours} Please fix it: move it to a time or day when it's open, or swap it for something ` +
-    `similar nearby, and keep the rest of the plan working.`
-  );
+  const when = activity.endTime
+    ? fmt(w.range, { start: activity.startTime ?? "", end: activity.endTime })
+    : fmt(w.from, { start: activity.startTime ?? "" });
+  const hours = place?.openingHours.length ? fmt(w.regularHours, { hours: place.openingHours.join("; ") }) : "";
+  return fmt(w.fix, {
+    title: activity.title,
+    day: day.dayNumber,
+    date: formatDay(day.date, locale),
+    when,
+    issue: issue.message,
+    hours,
+  });
 }

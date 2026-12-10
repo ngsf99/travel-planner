@@ -3,6 +3,7 @@
 // placeholders are filled by fmt(), and { one, other } pairs by plural() (see ../format.ts).
 // Big areas live in their own files (en-trip.ts, …) and are plugged in below.
 
+import { enErrors } from "./en-errors";
 import { enTrip } from "./en-trip";
 
 export const en = {
@@ -296,6 +297,7 @@ export const en = {
   },
 
   trip: enTrip,
+  errors: enErrors,
 };
 
 type Widen<T> = T extends string ? string : { [K in keyof T]: Widen<T[K]> };

@@ -33,14 +33,14 @@ export default function BudgetSummaryPage({ params }: PageProps<"/[lang]/trips/[
 async function Summary({ params }: { params: PageProps<"/[lang]/trips/[id]/budget">["params"] }) {
   const { id } = await params;
   const user = await requireUser(`/trips/${id}/budget`);
-  const data = await getTripWorkspace(id, user.id);
+  const { t, locale } = await getT();
+  const data = await getTripWorkspace(id, user.id, { t, locale });
   if (!data) notFound();
   const { trip, budget, spending, snapshot } = data;
   const currency = budget.currency;
   const name = (personId: string) => spending?.people.find((p) => p.id === personId)?.name ?? personId;
   const stopTitle = new Map(snapshot.days.flatMap((d) => d.activities.map((a) => [a.id, a.title])));
   const due = budget.payments.items.filter((i) => i.status !== "paid");
-  const { t, locale } = await getT();
   const w = t.trip.budget.report;
   const range = (m: Parameters<typeof formatMoneyRange>[0]) => formatMoneyRange(m, currency ?? "", locale);
 

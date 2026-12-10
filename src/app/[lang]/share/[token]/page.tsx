@@ -55,8 +55,9 @@ async function SharedTrip({ params }: { params: PageProps<"/[lang]/share/[token]
   if (!data) notFound();
   const { trip, snapshot, places, travel } = data;
   const days = tripLength(trip.startDate, trip.endDate);
-  const calendarPath = `/share/${token}/calendar.ics`;
   const { t, locale } = await getT();
+  // The language rides along for calendar apps that subscribe (they send no cookie).
+  const calendarPath = `/share/${token}/calendar.ics${locale === "en" ? "" : `?lang=${locale}`}`;
   const w = t.trip.shared;
 
   return (

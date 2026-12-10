@@ -8,6 +8,7 @@ import { headers } from "next/headers";
 import { db } from "@/db";
 import { account } from "@/db/schema";
 import { auth } from "@/lib/auth";
+import { AppError, type ErrorKey } from "@/lib/errors";
 
 import type { CalendarEvent, When } from "./ics";
 
@@ -20,12 +21,12 @@ export const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.app.crea
 const API = "https://www.googleapis.com/calendar/v3";
 
 /** "connect": no calendar permission yet, or it expired; "api": the Calendar API isn't enabled; "other". */
-export class GoogleCalendarError extends Error {
+export class GoogleCalendarError extends AppError {
   constructor(
     readonly kind: "connect" | "api" | "other",
-    message: string,
+    code: ErrorKey,
   ) {
-    super(message);
+    super(code);
   }
 }
 
@@ -47,7 +48,7 @@ export async function hasCalendarAccess(userId: string): Promise<boolean> {
 /** A fresh access token (Better Auth refreshes it when it has expired). */
 async function accessToken(userId: string): Promise<string> {
   const accountId = await calendarAccount(userId);
-  if (!accountId) throw new GoogleCalendarError("connect", "Connect Google Calendar first.");
+  if (!accountId) throw new GoogleCalendarError("connect", "calendarConnect");
   try {
     const { accessToken } = await auth.api.getAccessToken({ body: { accountId, userId }, headers: await headers() });
     if (!accessToken) throw new Error("no access token");
@@ -56,7 +57,7 @@ async function accessToken(userId: string): Promise<string> {
     // Usually an expired or revoked refresh token (Google expires them after 7 days while the
     // OAuth app is in Testing).
     console.warn("[gcal] token refresh failed:", error);
-    throw new GoogleCalendarError("connect", "Google Calendar access has expired. Connect it again.");
+    throw new GoogleCalendarError("connect", "calendarExpired");
   }
 }
 
@@ -82,15 +83,12 @@ async function call<T>(token: string, method: string, path: string, body?: unkno
   if (response.status === 409) throw new Conflict();
   console.warn(`[gcal] ${method} ${path} failed (${response.status} ${reason}): ${data.error?.message}`);
   if (response.status === 401 || reason === "insufficientPermissions" || reason === "ACCESS_TOKEN_SCOPE_INSUFFICIENT") {
-    throw new GoogleCalendarError("connect", "Google Calendar access was removed. Connect it again.");
+    throw new GoogleCalendarError("connect", "calendarRemoved");
   }
   if (reason === "accessNotConfigured" || reason === "SERVICE_DISABLED") {
-    throw new GoogleCalendarError(
-      "api",
-      "The Google Calendar API isn't enabled for this app's Google Cloud project. Enable it, then try again.",
-    );
+    throw new GoogleCalendarError("api", "calendarApi");
   }
-  throw new GoogleCalendarError("other", "Google Calendar didn't accept the changes. Try again in a minute.");
+  throw new GoogleCalendarError("other", "calendarRejected");
 }
 
 class NotFound extends Error {}
@@ -131,7 +129,7 @@ type ApiEvent = { id: string; status?: string; extendedProperties?: { private?: 
 async function ensureCalendar(
   token: string,
   existingId: string | null,
-  input: { title: string; destination: string; zone: string | null },
+  input: { title: string; description: string; zone: string | null },
 ): Promise<ApiCalendar> {
   if (existingId) {
     try {
@@ -144,10 +142,10 @@ async function ensureCalendar(
   }
   const created = await call<ApiCalendar>(token, "POST", "/calendars", {
     summary: input.title,
-    description: `${input.destination}. Planned in Travel Planner; changes made here are replaced the next time the trip is updated.`,
+    description: input.description,
     ...(input.zone ? { timeZone: input.zone } : {}),
   });
-  if (!created) throw new GoogleCalendarError("other", "Couldn't create the calendar.");
+  if (!created) throw new GoogleCalendarError("other", "calendarCreate");
   return created;
 }
 
@@ -186,7 +184,8 @@ export async function syncTripCalendar(input: {
   userId: string;
   calendarId: string | null;
   title: string;
-  destination: string;
+  /** The new calendar's description, in the traveler's language. */
+  description: string;
   zone: string | null;
   events: CalendarEvent[];
 }): Promise<{ calendarId: string; added: number; updated: number; removed: number }> {
