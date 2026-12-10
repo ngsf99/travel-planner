@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 
 import { eq, sql } from "drizzle-orm";
 
+import type { Locale } from "@/i18n/config";
 import { db } from "@/db";
 import { trips } from "@/db/schema";
 import { estimateExtras } from "@/lib/ai/extras";
@@ -21,6 +22,7 @@ import type {
 } from "@/lib/trips/types";
 
 type TripForExtras = {
+  language: Locale;
   id: string;
   destination: string;
   startDate: string;
@@ -156,7 +158,7 @@ function toEstimates(out: ExtrasEstimateOutput, snapshot: ItinerarySnapshot, has
   });
 
   const there = out.getting_there;
-  const flying = /fl(y|igh)/i.test(there.label);
+  const flying = /fl(y|igh)|飛行機|航空|フライト/i.test(there.label);
   const tax = out.tourist_tax;
   return [
     {
@@ -240,6 +242,7 @@ export async function fillExtras(input: {
       travelers: trip.travelers,
       budget: trip.budget,
       brief: trip.brief,
+      language: trip.language,
     },
     home: profile.homeAirport,
     dailyBudget: profile.dailyBudget,

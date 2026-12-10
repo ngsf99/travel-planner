@@ -100,6 +100,11 @@ export const TransitEstimateOutput = z.object({
             to: z.string().describe("Station or stop where the ride ends; empty for walks"),
             headsign: z.string().describe("Direction or terminal if known, else empty"),
             stops: z.number().int().describe("Number of stops if fairly sure, else 0"),
+            line_ja: z.string().describe('line in Japanese as signed, e.g. "JR", "京阪", "堺筋線", "206"; empty for walks'),
+            line_name_ja: z.string().describe('line_name in Japanese as signed, e.g. "JR奈良線"; empty for walks'),
+            from_ja: z.string().describe('from in Japanese as signed, e.g. "稲荷"; empty for walks'),
+            to_ja: z.string().describe('to in Japanese as signed, e.g. "東福寺"; empty for walks'),
+            headsign_ja: z.string().describe('The terminal station only, in Japanese, e.g. "天下茶屋" (no 行き or 方面); empty if unknown'),
           }),
         )
         .describe("Walks and rides in order; empty if not possible"),

@@ -93,10 +93,10 @@ export async function planFromPrompt(input: unknown): Promise<IntakeResult> {
 
   let request: TripRequestOutput;
   try {
-    request = await readTripRequest(turns, today);
+    request = await readTripRequest(turns, today, locale);
   } catch (error) {
     console.error("[intake]", error);
-    return { error: describeAiFailure(error) };
+    return { error: describeAiFailure(error, t) };
   }
 
   const problem = request.status === "ready" ? checkDates(request, today, t) : null;
@@ -123,6 +123,8 @@ export async function planFromPrompt(input: unknown): Promise<IntakeResult> {
       endDate: request.end_date,
       travelers: Math.min(Math.max(request.travelers || 1, 1), 20),
       budget: request.budget.trim().slice(0, 200) || null,
+      // The AI writes this trip's plan, notes and advice in the language it was asked for in.
+      language: locale,
       // A money amount in the request becomes the trip budget the planner works to.
       ...(request.budget_amount > 0 &&
       request.budget_amount <= 1_000_000_000 &&

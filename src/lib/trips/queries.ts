@@ -301,6 +301,7 @@ export function toPromptTrip(row: TripRow): TripForPrompt {
     travelers: row.travelers,
     budget: row.budget,
     brief: row.brief,
+    language: row.language,
   };
 }
 

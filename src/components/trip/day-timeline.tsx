@@ -360,6 +360,8 @@ function StepStrip({ steps }: { steps: TransitStep[] }) {
 function RideList({ steps }: { steps: TransitStep[] }) {
   const { t, locale } = useT();
   const tl = t.trip.timeline;
+  // Station and line names as signed in Japanese, when the estimate has them.
+  const names = (step: Extract<TransitStep, { kind: "ride" }>) => (locale === "ja" && step.ja ? step.ja : step);
   return (
     <ol className="mt-2.5 space-y-2 rounded-md bg-surface px-3 py-2.5 shadow-xs">
       {steps.map((step, i) =>
@@ -374,11 +376,15 @@ function RideList({ steps }: { steps: TransitStep[] }) {
             <p className="flex flex-wrap items-center gap-1.5 text-fg">
               <VehicleIcon vehicle={step.vehicle} />
               <LineChip step={step} />
-              {step.lineName && step.lineName !== step.line && <span className="font-medium">{step.lineName}</span>}
-              {step.headsign && <span className="text-fg-muted">{fmt(tl.towards, { headsign: step.headsign })}</span>}
+              {names(step).lineName && names(step).lineName !== step.line && (
+                <span className="font-medium">{names(step).lineName}</span>
+              )}
+              {names(step).headsign && (
+                <span className="text-fg-muted">{fmt(tl.towards, { headsign: names(step).headsign! })}</span>
+              )}
             </p>
             <p className="text-fg-muted tabular-nums">
-              {step.from} → {step.to}
+              {names(step).from} → {names(step).to}
               {step.stops !== null && ` · ${plural(locale, tl.rideStops, step.stops)}`} · {formatMinutes(step.minutes, t)}
             </p>
           </li>
@@ -396,12 +402,13 @@ function VehicleIcon({ vehicle }: { vehicle: TransitVehicle }) {
 
 /** The line's short name in its own colours when the operator publishes them. */
 function LineChip({ step }: { step: Extract<TransitStep, { kind: "ride" }> }) {
+  const { locale } = useT();
   return (
     <span
       className={`rounded-xs px-1.5 py-px text-[0.6875rem] leading-4 font-bold ${step.color ? "" : "bg-fg text-surface"}`}
       style={step.color ? { backgroundColor: step.color, color: step.textColor ?? "#ffffff" } : undefined}
     >
-      {step.line}
+      {locale === "ja" && step.ja?.line ? step.ja.line : step.line}
     </span>
   );
 }

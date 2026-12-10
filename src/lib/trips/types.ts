@@ -181,6 +181,8 @@ export type TransitStep =
       to: string;
       stops: number | null;
       minutes: number;
+      /** Japanese names as signed, for estimated routes in Japan (shown on Japanese pages). */
+      ja?: { line: string; lineName: string; headsign: string | null; from: string; to: string };
     };
 
 export type TravelOption = {

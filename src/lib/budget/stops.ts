@@ -2,6 +2,7 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 
+import type { Locale } from "@/i18n/config";
 import { estimateStops } from "@/lib/ai/stops";
 import type { ItinerarySnapshot, ParsedCost, StopEstimate, TripBrief } from "@/lib/trips/types";
 
@@ -13,6 +14,7 @@ const STOPS_VERSION = 2;
 const BATCH = 60;
 
 type TripForStops = {
+  language: Locale;
   id: string;
   destination: string;
   startDate: string;
@@ -99,6 +101,7 @@ export async function fillStopEstimates(input: {
         travelers: trip.travelers,
         budget: trip.budget,
         brief: trip.brief,
+        language: trip.language,
       },
       childAges: trip.childAges,
       currency: input.currency,
