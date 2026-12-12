@@ -39,6 +39,7 @@ import { DayMap, type MapPoint, type MapRoute } from "./day-map";
 import { DayTimeline } from "./day-timeline";
 import { GeneratePanel } from "./generate-panel";
 import { ExpenseForm, ExpenseSheet, type ExpenseDraft } from "./expense-form";
+import { FinishingChecklist, type FinishingItem, fillState } from "./finishing-checklist";
 import { useBackgroundFill } from "./use-background-fill";
 import { useTripWeather, WeatherDetails, WeatherTile } from "./weather-card";
 
@@ -172,6 +173,7 @@ export function TripWorkspace({
         <GeneratePanel
           key={`${trip.status}-${trip.updatedAt}`}
           tripId={trip.id}
+          name={trip.title || trip.destination}
           status={trip.status}
           statusMessage={statusMessage}
           updatedAt={trip.updatedAt}
@@ -191,10 +193,26 @@ export function TripWorkspace({
 
   const center = trip.centerLat !== null && trip.centerLng !== null ? { lat: trip.centerLat, lng: trip.centerLng } : null;
 
+  // What the page still works out after planning, for the checklist shown right after a new plan.
+  const priceStates = [budgetStatus, extrasStatus, stopsStatus].map(fillState);
+  const finishing: FinishingItem[] = [
+    { key: "plan", state: "done" },
+    { key: "map", state: "done" },
+    { key: "travel", state: fillState(travelStatus) },
+    { key: "hours", state: fillState(hoursStatus) },
+    { key: "weather", state: weather.loading ? "loading" : weather.error ? "error" : "done" },
+    {
+      key: "prices",
+      state: priceStates.includes("loading") ? "loading" : priceStates.includes("error") ? "error" : "done",
+    },
+    { key: "bookAhead", state: fillState(bookAheadStatus) },
+  ];
+
   return (
     <div className="split-view">
       <section aria-label={w.itinerary} className="min-w-0 space-y-4">
         {header}
+        <FinishingChecklist tripId={trip.id} name={trip.title || trip.destination} items={finishing} />
 
         {/* The trip at a glance: cost leads, weather and bookings beside it. Details open underneath. */}
         <div className="@container">

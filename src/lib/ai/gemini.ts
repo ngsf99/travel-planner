@@ -3,6 +3,8 @@ import "server-only";
 import { ApiError, GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 
+import { recordUsage } from "@/lib/usage/track";
+
 import { AiError } from "./client";
 import { GEMINI_MODELS } from "./models";
 
@@ -44,6 +46,7 @@ export async function geminiStructured<T extends z.ZodType>(request: GeminiReque
 }
 
 async function callModel<T extends z.ZodType>(model: string, request: GeminiRequest<T>): Promise<z.infer<T>> {
+  await recordUsage("ai.gemini");
   const stream = await gemini().models.generateContentStream({
     model,
     contents: request.messages.map((m) => ({

@@ -2,6 +2,7 @@ import "server-only";
 
 import { AppError } from "@/lib/errors";
 import type { TransitStep, TransitVehicle, TravelMode } from "@/lib/trips/types";
+import { recordUsage } from "@/lib/usage/track";
 
 // Routes API (Compute Routes). Walking, transit and driving without live traffic are all on the
 // Essentials tier (10,000 free requests a month). Don't add routingPreference: TRAFFIC_AWARE or
@@ -74,6 +75,8 @@ export async function computeRoute(
 ): Promise<RouteResult> {
   const key = process.env.GOOGLE_MAPS_SERVER_KEY;
   if (!key) throw new RoutesError("routesKey");
+
+  await recordUsage("routes");
 
   const response = await fetch(ROUTES_URL, {
     method: "POST",

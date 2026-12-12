@@ -14,6 +14,7 @@ import { enrichSnapshot } from "@/lib/places/enrich";
 import { applyEditOperations } from "@/lib/trips/apply-ops";
 import { recordVersion, saveSnapshot } from "@/lib/trips/persist";
 import { getOwnedTrip, getProfile, loadChatHistory, loadSnapshot, toPromptTrip, tripBudget } from "@/lib/trips/queries";
+import { recordUsage } from "@/lib/usage/track";
 
 export const maxDuration = 180;
 
@@ -45,6 +46,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/trips/[id]/
     .insert(chatMessages)
     .values({ tripId: trip.id, role: "user", content: userText })
     .returning({ id: chatMessages.id });
+  await recordUsage("edit", { userId });
 
   return ndjsonResponse(t.errors.generic, async (send) => {
     try {

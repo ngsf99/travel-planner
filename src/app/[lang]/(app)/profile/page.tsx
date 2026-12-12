@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
+import { UsageCard } from "@/components/layout/usage-meter";
 import { getT } from "@/i18n/server";
 import { requireUser } from "@/lib/auth/session";
 import { getProfile } from "@/lib/trips/queries";
@@ -18,6 +19,9 @@ export default function ProfilePage() {
       <Suspense fallback={<ProfileSkeleton />}>
         <LoadedProfileForm />
       </Suspense>
+      <div className="lg:ml-[calc(18rem+1rem)]">
+        <UsageCard />
+      </div>
     </div>
   );
 }

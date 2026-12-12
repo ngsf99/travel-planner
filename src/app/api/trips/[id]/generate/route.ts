@@ -13,6 +13,7 @@ import { enrichSnapshot } from "@/lib/places/enrich";
 import { type LatLng, placesConfigured, searchPlace } from "@/lib/places/google";
 import { recordVersion, saveSnapshot } from "@/lib/trips/persist";
 import { getOwnedTrip, getProfile, toPromptTrip } from "@/lib/trips/queries";
+import { recordUsage } from "@/lib/usage/track";
 
 // A long trip can take a few minutes to plan.
 export const maxDuration = 300;
@@ -47,6 +48,7 @@ export async function POST(_request: Request, ctx: RouteContext<"/api/trips/[id]
   if (!claimed) {
     return Response.json({ error: t.errors.alreadyPlanning }, { status: 409 });
   }
+  await recordUsage("plan", { userId });
 
   return ndjsonResponse(t.errors.generic, async (send) => {
     try {

@@ -43,6 +43,41 @@ export const ja: Dictionary = {
     tripStatus: { draft: "下書き", generating: "作成中", failed: "失敗" },
   },
 
+  usage: {
+    left: "残り{percent}%",
+    title: "今月の使用状況",
+    shared: "アプリを使う全員で共有する、毎月の無料分です。",
+    resetsOn: "{date}にリセットされます。",
+    railNote: "残り · {date}にリセット",
+    loading: "使用状況を読み込み中…",
+    failed: "使用状況を読み込めませんでした。",
+    retry: "もう一度",
+  },
+
+  notify: {
+    planReady: "「{name}」の旅程ができました",
+    planReadyBody: "旅程を作成し、スポットを地図に配置しました。",
+    planFailed: "「{name}」の作成が完了しませんでした",
+    planFailedBody: "旅を開いて、もう一度お試しください。",
+    fullyReady: "「{name}」の準備がすべて整いました",
+    fullyReadyBody: "移動時間、費用、予約のアドバイスがそろいました。",
+    open: "旅を開く",
+    dismiss: "閉じる",
+    finishing: {
+      title: "旅の仕上げ中",
+      count: "{total}件中{done}件",
+      plan: "旅程を作成",
+      map: "スポットを地図に配置",
+      travel: "移動時間",
+      hours: "営業時間",
+      weather: "気候と服装",
+      prices: "費用の見積もり",
+      bookAhead: "事前予約が必要なもの",
+      keepOpen: "完了するまで、このページを開いたままにしてください。",
+      done: "完了",
+    },
+  },
+
   quickSwitch: {
     placeholder: "旅の名前や場所で検索",
     results: "検索結果",

@@ -49,6 +49,43 @@ export const en = {
     tripStatus: { draft: "Draft", generating: "Planning", failed: "Failed" },
   },
 
+  /** The usage meter: this month's calls to Google and the AI, against the free monthly amounts. */
+  usage: {
+    left: "{percent}% left",
+    title: "Usage this month",
+    shared: "The free monthly amount, shared by everyone using the app.",
+    resetsOn: "Resets on {date}.",
+    railNote: "Left · resets {date}",
+    loading: "Loading usage…",
+    failed: "Couldn't load usage.",
+    retry: "Try again",
+  },
+
+  /** Telling the traveler when a trip finishes planning. */
+  notify: {
+    planReady: "{name} is ready",
+    planReadyBody: "The plan is written and its stops are on the map.",
+    planFailed: "{name} didn't finish",
+    planFailedBody: "Open the trip to try again.",
+    fullyReady: "{name} is fully ready",
+    fullyReadyBody: "Travel times, prices and booking advice are in.",
+    open: "Open trip",
+    dismiss: "Dismiss",
+    finishing: {
+      title: "Finishing your trip",
+      count: "{done} of {total}",
+      plan: "Plan written",
+      map: "Stops found on the map",
+      travel: "Travel times",
+      hours: "Opening hours",
+      weather: "Weather and what to wear",
+      prices: "Prices and trip costs",
+      bookAhead: "What to book ahead",
+      keepOpen: "Keep this page open until it's done.",
+      done: "All done",
+    },
+  },
+
   quickSwitch: {
     placeholder: "Search trips by name or place",
     results: "Results",
