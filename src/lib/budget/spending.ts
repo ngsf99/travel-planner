@@ -15,19 +15,20 @@ import {
   type SpendingSummary,
 } from "@/lib/trips/types";
 
+import { type BudgetWords, defaultName } from "./labels";
 import type { Rates } from "./rates";
 
 /** Everyone on the trip: adults p0, p1... (named, or "You" / "Traveller 2"), then children c0... */
-export function tripPeople(travelers: number, childAges: number[], names: string[]): Person[] {
+export function tripPeople(travelers: number, childAges: number[], names: string[], words?: BudgetWords): Person[] {
   const kids = childAges.slice(0, travelers);
   const adults = Math.max(1, travelers - kids.length);
   return [
     ...Array.from({ length: adults }, (_, i) => ({
       id: `p${i}`,
-      name: names[i]?.trim() || (i === 0 ? "You" : `Traveller ${i + 1}`),
+      name: names[i]?.trim() || defaultName("adult", i, words),
       child: false,
     })),
-    ...kids.map((age, i) => ({ id: `c${i}`, name: `Child ${i + 1} (${age})`, child: true })),
+    ...kids.map((age, i) => ({ id: `c${i}`, name: defaultName("child", i, words, age), child: true })),
   ];
 }
 

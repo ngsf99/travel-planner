@@ -23,6 +23,8 @@ import {
   type TripWeather,
 } from "@/lib/trips/types";
 
+import { LOCALES } from "@/i18n/config";
+
 import { user } from "./auth";
 import { places } from "./places";
 
@@ -51,6 +53,8 @@ export const trips = pgTable(
     // Names of the adults, in order (person ids p0, p1...); empty entries use a default name.
     travelerNames: text("traveler_names").array().notNull().default(sql`'{}'::text[]`),
     budget: text("budget"),
+    // The language the trip was planned in: the AI writes its text (stops, notes, advice) in it.
+    language: text("language", { enum: LOCALES }).notNull().default("en"),
     brief: jsonb("brief").$type<TripBrief>().notNull(),
     summary: text("summary"),
     status: text("status", { enum: TRIP_STATUSES }).notNull().default("draft"),

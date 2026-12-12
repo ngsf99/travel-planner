@@ -19,6 +19,7 @@ import {
 import Image from "next/image";
 import { useState } from "react";
 
+import { useT } from "@/i18n/client";
 import { IDEA_EVENT, IDEA_LENGTHS, type IdeaIcon, type IdeaLength, ideaPhoto, type TripIdea } from "@/lib/trips/ideas";
 
 const ICONS: Record<IdeaIcon, LucideIcon> = {
@@ -43,12 +44,15 @@ const TONES: Record<TripIdea["tone"], string> = {
 
 const SHOWN = 8;
 
-const ASK_FOR_IDEAS = "Somewhere warm in March, under €1,500 for two. Suggest three places first.";
-
 const pickIdea = (prompt: string) => window.dispatchEvent(new CustomEvent(IDEA_EVENT, { detail: prompt }));
 
-/** Idea cards under the prompt. Picking one puts its prompt in the box to edit; nothing is sent. */
+/**
+ * Idea cards under the prompt, already in the page's language. Picking one puts its prompt in
+ * the box to edit; nothing is sent.
+ */
 export function TripIdeas({ ideas, reason }: { ideas: TripIdea[]; reason: string }) {
+  const { t } = useT();
+  const words = t.newTrip.ideas;
   const [length, setLength] = useState<IdeaLength | null>(null);
   const shown = ideas.filter((idea) => !length || idea.length === length).slice(0, SHOWN);
 
@@ -56,13 +60,16 @@ export function TripIdeas({ ideas, reason }: { ideas: TripIdea[]; reason: string
     <section aria-labelledby="ideas-title" className="space-y-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h2 id="ideas-title" className="section-title">
-          Ideas for you
+          {words.heading}
         </h2>
         <p className="text-sm text-fg-subtle">{reason}</p>
-        <div role="radiogroup" aria-label="Trip length" className="segmented ml-auto">
-          {[{ value: null, label: "Any length" }, ...IDEA_LENGTHS].map(({ value, label }) => (
+        <div role="radiogroup" aria-label={words.lengthLabel} className="segmented ml-auto">
+          {[
+            { value: null, label: words.anyLength },
+            ...IDEA_LENGTHS.map((value) => ({ value, label: words.lengths[value] })),
+          ].map(({ value, label }) => (
             <button
-              key={label}
+              key={value ?? "any"}
               type="button"
               role="radio"
               aria-checked={length === value}
@@ -108,7 +115,7 @@ export function TripIdeas({ ideas, reason }: { ideas: TripIdea[]; reason: string
                     <span className="flex items-start justify-between">
                       <Icon className="size-5 drop-shadow" aria-hidden />
                       <span className="inline-flex translate-y-1 items-center gap-1 rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-(--on-grad) opacity-0 transition duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100">
-                        Use idea
+                        {words.use}
                         <ArrowRight className="size-3.5" aria-hidden />
                       </span>
                     </span>
@@ -129,14 +136,11 @@ export function TripIdeas({ ideas, reason }: { ideas: TripIdea[]; reason: string
       <div className="panel-muted flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg px-4 py-3">
         <p className="flex min-w-0 flex-1 items-start gap-2 text-sm text-fg-muted">
           <Sparkles className="mt-0.5 size-4 shrink-0" aria-hidden />
-          <span>
-            Don&apos;t know where yet? Describe what you want, like “somewhere warm in March”, and I&apos;ll suggest
-            three places to pick from.
-          </span>
+          <span>{words.hint}</span>
         </p>
         {/* Puts the example in the box to send as it is or change. */}
-        <button type="button" className="btn btn-secondary btn-sm shrink-0" onClick={() => pickIdea(ASK_FOR_IDEAS)}>
-          Ask for suggestions
+        <button type="button" className="btn btn-secondary btn-sm shrink-0" onClick={() => pickIdea(words.askPrompt)}>
+          {words.ask}
           <ArrowRight className="size-3.5" aria-hidden />
         </button>
       </div>

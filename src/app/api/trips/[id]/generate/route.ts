@@ -2,6 +2,8 @@ import { and, eq, inArray, lt, or } from "drizzle-orm";
 
 import { db } from "@/db";
 import { trips } from "@/db/schema";
+import { fmt } from "@/i18n/format";
+import { getRequestT } from "@/i18n/server";
 import { describeAiFailure } from "@/lib/ai/client";
 import { generateItinerary } from "@/lib/ai/itinerary";
 import { planningBudget } from "@/lib/budget/prompt";
@@ -18,12 +20,14 @@ export const maxDuration = 300;
 const STALE_AFTER_MS = 6 * 60 * 1000;
 
 export async function POST(_request: Request, ctx: RouteContext<"/api/trips/[id]/generate">) {
+  const { t } = await getRequestT();
+  const g = t.trip.generate;
   const userId = await getUserId();
-  if (!userId) return Response.json({ error: "Sign in first." }, { status: 401 });
+  if (!userId) return Response.json({ error: t.errors.signIn }, { status: 401 });
 
   const { id } = await ctx.params;
   const trip = await getOwnedTrip(id, userId);
-  if (!trip) return Response.json({ error: "Trip not found." }, { status: 404 });
+  if (!trip) return Response.json({ error: t.errors.tripNotFound }, { status: 404 });
 
   // Claim the job atomically so a double click (or React's dev double-render) can't start
   // two runs. A run stuck in "generating" for too long can be claimed again.
@@ -41,13 +45,13 @@ export async function POST(_request: Request, ctx: RouteContext<"/api/trips/[id]
     )
     .returning({ id: trips.id });
   if (!claimed) {
-    return Response.json({ error: "This trip is already planned or being planned." }, { status: 409 });
+    return Response.json({ error: t.errors.alreadyPlanning }, { status: 409 });
   }
 
-  return ndjsonResponse(async (send) => {
+  return ndjsonResponse(t.errors.generic, async (send) => {
     try {
       const profile = await getProfile(userId);
-      send({ type: "status", message: "Claude is thinking through the route…" });
+      send({ type: "status", message: g.thinking });
       const budget = planningBudget({
         amount: trip.budgetAmount,
         currency: trip.budgetCurrency,
@@ -57,7 +61,7 @@ export async function POST(_request: Request, ctx: RouteContext<"/api/trips/[id]
       const { title, snapshot } = await generateItinerary(
         toPromptTrip(trip),
         profile,
-        (message) => send({ type: "status", message }),
+        (day, count) => send({ type: "status", message: fmt(g.writingDay, { day, count }) }),
         budget,
       );
 
@@ -65,7 +69,7 @@ export async function POST(_request: Request, ctx: RouteContext<"/api/trips/[id]
       let center: LatLng | null =
         trip.centerLat !== null && trip.centerLng !== null ? { lat: trip.centerLat, lng: trip.centerLng } : null;
       if (placesConfigured()) {
-        send({ type: "status", message: "Finding every stop on the map…" });
+        send({ type: "status", message: g.mapping });
         if (!center) {
           const destination = await searchPlace(trip.destination);
           if (destination) center = { lat: destination.lat, lng: destination.lng };
@@ -73,7 +77,7 @@ export async function POST(_request: Request, ctx: RouteContext<"/api/trips/[id]
         const enriched = await enrichSnapshot(snapshot, center);
         finalSnapshot = enriched.snapshot;
         if (enriched.missed) {
-          send({ type: "status", message: `Matched ${enriched.resolved} places; ${enriched.missed} not found.` });
+          send({ type: "status", message: fmt(g.matched, { resolved: enriched.resolved, missed: enriched.missed }) });
         }
       }
 
@@ -88,7 +92,7 @@ export async function POST(_request: Request, ctx: RouteContext<"/api/trips/[id]
       send({ type: "done" });
     } catch (error) {
       console.error("[generate]", error);
-      const message = describeAiFailure(error);
+      const message = describeAiFailure(error, t);
       await db.update(trips).set({ status: "failed", statusMessage: message }).where(eq(trips.id, trip.id));
       send({ type: "error", message });
     }

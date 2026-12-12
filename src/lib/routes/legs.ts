@@ -95,6 +95,8 @@ async function freshRows(pairs: LegPair[]): Promise<Map<string, LegRow>> {
       // Transit routes saved before steps were stored count as missing, so they're fetched again.
       .filter((row) => row.fetchedAt.getTime() > cutoff)
       .filter((row) => !(row.mode === "transit" && row.durationSeconds !== null && row.steps === null))
+      // Estimated routes in Japan (no distance) saved before Japanese names were kept are redone once.
+      .filter((row) => !(row.mode === "transit" && row.distanceMeters === null && row.steps?.some((s) => s.kind === "ride" && s.ja?.line === undefined)))
       .map((row) => [rowKey(row.fromPlaceId, row.toPlaceId, row.mode), row]),
   );
 }
@@ -255,6 +257,13 @@ async function estimateBatch(pairs: LegPair[], now: Date): Promise<(typeof trave
           to: step.to.trim(),
           stops: step.stops > 0 ? step.stops : null,
           minutes,
+          ja: {
+            line: (step.line_ja.trim() || step.line.trim() || step.line_name_ja.trim()).slice(0, 24),
+            lineName: step.line_name_ja.trim() || step.line_name.trim(),
+            headsign: step.headsign_ja.trim() || step.headsign.trim() || null,
+            from: step.from_ja.trim() || step.from.trim(),
+            to: step.to_ja.trim() || step.to.trim(),
+          },
         },
       ];
     });

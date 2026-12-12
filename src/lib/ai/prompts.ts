@@ -1,10 +1,31 @@
 import "server-only";
 
+import type { Locale } from "@/i18n/config";
 import { addDays, tripLength, weekday } from "@/lib/dates";
 import type { ItinerarySnapshot, TravelerProfile, TripBrief } from "@/lib/trips/types";
 
 // System prompts stay byte-for-byte stable across requests so they can be prompt-cached.
-// Anything that varies (profile, trip, itinerary) goes in the messages.
+// Anything that varies (profile, trip, itinerary, the trip's language) goes in the messages.
+
+const LANGUAGE_NAME: Record<Locale, string> = { en: "English", ja: "Japanese" };
+
+/**
+ * A <language> block for text the traveler reads, at the end of the user message. Empty for
+ * English, so English prompts are exactly as they were.
+ */
+function languageBlock(language: Locale, instructions: string): string {
+  if (language === "en") return "";
+  return `\n\n<language>\nThe traveler reads ${LANGUAGE_NAME[language]}. ${instructions}\n</language>`;
+}
+
+/** How each language writes stop names and cost notes. */
+const WRITING: Record<Exclude<Locale, "en">, { names: string; costs: string }> = {
+  ja: {
+    names:
+      "Name places the way Japanese guidebooks do: the Japanese name for places in Japan (伏見稲荷大社), and katakana or the usual Japanese name elsewhere (ジェロニモス修道院).",
+    costs: 'Write cost estimates the Japanese way, per person with "1人", e.g. "1人 ¥1,500", "無料", "1人 €12〜18", "1人 €3 + タクシー €40〜50".',
+  },
+};
 
 export const GENERATE_SYSTEM = `You are an expert travel planner building a personal, day-by-day itinerary for one traveler's own use.
 
@@ -35,7 +56,8 @@ Rules:
 - When a <budget> block is given, keep the trip within the budget and limits. If a requested change pushes it over, still make it, and say roughly how much it adds and that it goes over.
 - When asked to make the trip cheaper: swap expensive stops for cheaper real alternatives nearby (a set lunch instead of a tasting menu, a free sight instead of a paid one), drop or shorten paid extras, and keep the must-dos and the trip's character. Stick to the part of the trip asked about. Say roughly how much it saves, and for costs that aren't stops (accommodation, getting around) add one short money-saving tip.
 - If the request is a question, or can't be done with these operations, return no operations and answer in the reply.
-- Keep the reply to 1-3 sentences: what you changed and anything the traveler should know. Don't list every operation.`;
+- Keep the reply to 1-3 sentences: what you changed and anything the traveler should know. Don't list every operation.
+- Write the reply in the language of the traveler's request. Write new or changed itinerary text in the language the itinerary is already in.`;
 
 export const INTAKE_SYSTEM = `You read a traveler's chat messages and turn them into a trip request for a planning app. A separate step plans the itinerary; your job is only to capture the request and, if something essential is missing, ask for it.
 
@@ -52,7 +74,11 @@ Rules:
 - status is "ready" only when destination, start_date and end_date are all set.
 - Reply style: warm, brief, no emoji. If ready: one sentence confirming destination, dates and who's going, with no question. If not ready: ask exactly one question, at most two sentences, plus the suggestions when relevant.`;
 
-export function buildIntakeMessage(turns: { role: "user" | "assistant"; content: string }[], today: string): string {
+export function buildIntakeMessage(
+  turns: { role: "user" | "assistant"; content: string }[],
+  today: string,
+  language: Locale,
+): string {
   const transcript = turns
     .map((turn) => `${turn.role === "user" ? "Traveler" : "Assistant"}: ${turn.content}`)
     .join("\n");
@@ -60,7 +86,10 @@ export function buildIntakeMessage(turns: { role: "user" | "assistant"; content:
 
 <conversation>
 ${transcript}
-</conversation>`;
+</conversation>${languageBlock(
+    language,
+    "Write reply and quick_replies in it, and every other text field too (destination as the place is usually written in that language, interests, must_do, avoid, budget, lodging_area, notes).",
+  )}`;
 }
 
 export const CLOTHING_SYSTEM = `You tell a traveler what clothes to bring for a trip. You get the typical temperatures for the trip's dates (averages over past years, not a forecast) and the planned itinerary.
@@ -81,7 +110,7 @@ For each leg you get the start and end places (name, address, coordinates) and r
 Rules:
 - Suggest the route Google Maps would most likely show first: usually the fastest sensible option with few transfers. Use trains, subways, buses (for example Kyoto City Bus) or trams, whichever fits. Prefer well-known, frequent lines.
 - Steps go in order: the walk to the first station or stop, each ride, any walk between rides, then the walk to the destination. Leave out walks under 1 minute.
-- For rides, use English names as signed in Japan: line is the short label (e.g. "JR", "Keihan", "Karasuma", "206"), line_name the full name (e.g. "JR Nara Line", "Keihan Main Line", "Kyoto City Bus 206"), and from/to the station or stop names (e.g. "Inari", "Tofukuji", "Gion-Shijo"). Give the direction (headsign) and number of stops when you're fairly sure.
+- For rides, use English names as signed in Japan: line is the short label (e.g. "JR", "Keihan", "Karasuma", "206"), line_name the full name (e.g. "JR Nara Line", "Keihan Main Line", "Kyoto City Bus 206"), and from/to the station or stop names (e.g. "Inari", "Tofukuji", "Gion-Shijo"). Give the direction (headsign) and number of stops when you're fairly sure. Also give line, line_name, from, to and headsign in Japanese as signed (e.g. "京阪", "JR奈良線", "稲荷", "東福寺"; headsign is just the terminal station, like "天下茶屋"), for travelers who read Japanese.
 - Minutes are realistic for that time of day: riding time per ride, walking time per walk. total_minutes is door to door, including walks and a typical wait.
 - Set possible to false, with empty steps, when walking or a taxi is clearly the better way, when there's no useful service, or when you don't know a real line for the trip. Never invent a line or station.
 - Return exactly one entry for every leg id.`;
@@ -112,6 +141,7 @@ Rules:
 - Split a note with several charges into parts: "€3 pp trail fee + ~€40-50 taxi" is a €3 person part and a €40-50 group part.
 - Prices per day or per hour count once, for the time this stop covers.
 - free is true for "Free", "Free entry" and the like. A note with no amount ("Varies", "Donation") has free false and no parts.
+- Notes can be in any language. In Japanese, "1人" or "1人あたり" means per person, "無料" means free and "〜" or "～" marks a range.
 - Return exactly one entry for every id.`;
 
 export function buildCostMessage(destination: string, texts: { id: string; text: string }[]): string {
@@ -184,7 +214,10 @@ Currency for every amount: ${input.currency ?? "the destination's local currency
 
 <plan>
 ${plan}
-</plan>`;
+</plan>${languageBlock(
+    trip.language,
+    "Write getting_there.label, every note and the cash tip in it, still short and plain.",
+  )}`;
 }
 
 /** " (2 adults, children aged 4 and 9)", or "" without children. */
@@ -280,7 +313,10 @@ ${stops.join("\n") || "(none)"}
 
 <trip_costs_not_booked>
 ${costs.join("\n") || "(none)"}
-</trip_costs_not_booked>`;
+</trip_costs_not_booked>${languageBlock(
+    input.trip.language,
+    "Write reason and how in it. local_name stays in the local script, and prefecture stays in English.",
+  )}`;
 }
 
 export type ClothingInput = {
@@ -314,7 +350,7 @@ Average night-time low: ${input.avgLowC.toFixed(1)} °C
 
 <itinerary>
 ${plan}
-</itinerary>`;
+</itinerary>${languageBlock(input.trip.language, "Write summary, wear and tips in it.")}`;
 }
 
 function profileBlock(profile: TravelerProfile): string {
@@ -339,6 +375,8 @@ export type TripForPrompt = {
   travelers: number;
   budget: string | null;
   brief: TripBrief;
+  /** The language the trip was planned in; the AI writes the traveler's text in it. */
+  language: Locale;
 };
 
 function tripBlock(trip: TripForPrompt): string {
@@ -373,9 +411,19 @@ ${profileBlock(profile)}
 
 <trip>
 ${tripBlock(trip)}
-</trip>${budgetSection(budget)}
+</trip>${budgetSection(budget)}${planLanguage(trip.language)}
 
 Plan this trip.`;
+}
+
+/** The <language> block for planning: which fields, and how names and costs are written. */
+function planLanguage(language: Locale): string {
+  if (language === "en") return "";
+  const w = WRITING[language];
+  return languageBlock(
+    language,
+    `Write trip_title, summary, day titles and summaries, and each stop's title, description, tips and cost_estimate in it. ${w.names} ${w.costs} place_query stays as the instructions say, for Google Maps search.`,
+  );
 }
 
 export function renderItinerary(snapshot: ItinerarySnapshot, refById: Map<string, string>): string {
@@ -413,5 +461,14 @@ ${itinerary}
 
 <request>
 ${request}
-</request>`;
+</request>${editLanguage(trip.language)}`;
+}
+
+function editLanguage(language: Locale): string {
+  if (language === "en") return "";
+  const w = WRITING[language];
+  return languageBlock(
+    language,
+    `Write new or changed titles, descriptions, tips, day titles and cost estimates in it, like the rest of the plan. ${w.names} ${w.costs} place_query stays as the instructions say, for Google Maps search.`,
+  );
 }

@@ -2,11 +2,14 @@
 
 import { useState } from "react";
 
+import { useT } from "@/i18n/client";
+
 /** Longer than this and the summary won't fit on its one line. */
 const LONG = 60;
 
 /** The plan's summary under the title: one line, with the rest one click away. */
 export function TripSummary({ text }: { text: string }) {
+  const { t } = useT();
   const [open, setOpen] = useState(false);
   const long = text.length > LONG;
 
@@ -17,7 +20,7 @@ export function TripSummary({ text }: { text: string }) {
         <>
           {" "}
           <button type="button" className="link shrink-0" aria-expanded={open} onClick={() => setOpen(!open)}>
-            {open ? "Less" : "More"}
+            {open ? t.trip.header.less : t.trip.header.more}
           </button>
         </>
       )}

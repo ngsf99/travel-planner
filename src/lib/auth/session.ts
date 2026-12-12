@@ -6,6 +6,9 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 
+import { localePath } from "@/i18n/config";
+import { getRequestLocale } from "@/i18n/server";
+
 import { auth } from "./index";
 
 /** Current session or null. Uses the 5-minute cookie cache; memoized per request. */
@@ -17,7 +20,7 @@ export const getSession = cache(async () => auth.api.getSession({ headers: await
  */
 export async function requireUser(returnTo: string) {
   const session = await getSession();
-  if (!session) redirect(`/sign-in?next=${encodeURIComponent(returnTo)}`);
+  if (!session) redirect(localePath(await getRequestLocale(), `/sign-in?next=${encodeURIComponent(returnTo)}`));
   return session.user;
 }
 

@@ -3,6 +3,7 @@
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useSyncExternalStore } from "react";
 
+import { useT } from "@/i18n/client";
 import { RAIL_KEY } from "@/lib/rail";
 
 const listeners = new Set<() => void>();
@@ -35,9 +36,10 @@ function subscribe(listener: () => void) {
  * changes with it is CSS (the `rail-mini:` variant and `--sidebar-w`), so nothing re-renders.
  */
 export function RailToggle() {
+  const { t } = useT();
   const collapsed = useSyncExternalStore(subscribe, readCollapsed, () => false);
   const Icon = collapsed ? PanelLeftOpen : PanelLeftClose;
-  const label = collapsed ? "Open the sidebar" : "Collapse the sidebar";
+  const label = collapsed ? t.shell.openRail : t.shell.collapseRail;
 
   const toggle = () => {
     applyCollapsed(!collapsed);

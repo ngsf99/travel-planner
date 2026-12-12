@@ -5,16 +5,11 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 
 import { LogoMark } from "@/components/layout/logo";
+import { useT } from "@/i18n/client";
+import { plural } from "@/i18n/format";
 import { readNdjson } from "@/lib/ndjson";
 import { undoChange } from "@/lib/trips/actions";
 import type { ChatMessageView } from "@/lib/trips/types";
-
-const SUGGESTIONS = [
-  "Make day 2 more relaxed",
-  "Add a great local dinner every night",
-  "Swap day 1 and day 2",
-  "Replace the museum with something outdoors",
-];
 
 type Props = {
   tripId: string;
@@ -27,6 +22,8 @@ type Props = {
 
 export function ChatPanel({ tripId, messages, className = "", sendRef }: Props) {
   const router = useRouter();
+  const { t, locale } = useT();
+  const c = t.trip.chat;
   const [input, setInput] = useState("");
   const [pending, setPending] = useState<{ text: string; status: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -45,7 +42,7 @@ export function ChatPanel({ tripId, messages, className = "", sendRef }: Props) 
     if (!message || busy) return;
     setInput("");
     setError(null);
-    setPending({ text: message, status: "Sending…" });
+    setPending({ text: message, status: c.sending });
 
     let failure: string | null = null;
     try {
@@ -56,7 +53,7 @@ export function ChatPanel({ tripId, messages, className = "", sendRef }: Props) 
       });
       if (!response.ok) {
         const data = (await response.json().catch(() => ({}))) as { error?: string };
-        failure = data.error ?? "Couldn't send that.";
+        failure = data.error ?? c.couldNotSend;
       } else {
         await readNdjson(response, (event) => {
           if (event.type === "status") setPending({ text: message, status: event.message });
@@ -64,7 +61,7 @@ export function ChatPanel({ tripId, messages, className = "", sendRef }: Props) 
         });
       }
     } catch {
-      failure = "Lost the connection. Check whether the change went through, then try again.";
+      failure = c.lostConnection;
     }
 
     if (failure) {
@@ -104,8 +101,8 @@ export function ChatPanel({ tripId, messages, className = "", sendRef }: Props) 
         <div className="flex items-center gap-2.5">
           <LogoMark className="size-8 rounded-full" />
           <div>
-            <h2 className="text-sm">Trip assistant</h2>
-            <p className="text-xs text-fg-subtle">Changes apply to the plan and can be undone</p>
+            <h2 className="text-sm">{c.title}</h2>
+            <p className="text-xs text-fg-subtle">{c.lead}</p>
           </div>
         </div>
       </header>
@@ -113,9 +110,9 @@ export function ChatPanel({ tripId, messages, className = "", sendRef }: Props) 
       <div ref={listRef} className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
         {messages.length === 0 && !pending && (
           <div className="space-y-3">
-            <p className="text-fg-muted">Try one of these, or ask for anything:</p>
+            <p className="text-fg-muted">{c.tryThese}</p>
             <div className="flex flex-wrap gap-2">
-              {SUGGESTIONS.map((s) => (
+              {c.suggestions.map((s) => (
                 <button key={s} type="button" onClick={() => send(s)} disabled={busy} className="chip">
                   {s}
                 </button>
@@ -135,7 +132,7 @@ export function ChatPanel({ tripId, messages, className = "", sendRef }: Props) 
               {m.changeCount > 0 && (
                 <div className="mt-1.5 flex items-center gap-3 pl-1 text-xs text-fg-subtle">
                   <span className="tabular-nums">
-                    {m.undone ? "Undone" : `${m.changeCount} change${m.changeCount === 1 ? "" : "s"}`}
+                    {m.undone ? c.undone : plural(locale, c.changes, m.changeCount)}
                   </span>
                   {m.canUndo && (
                     <button
@@ -144,7 +141,7 @@ export function ChatPanel({ tripId, messages, className = "", sendRef }: Props) 
                       disabled={busy}
                       className="link flex items-center gap-1 text-xs disabled:opacity-50"
                     >
-                      <Undo2 className="size-3" aria-hidden /> Undo
+                      <Undo2 className="size-3" aria-hidden /> {c.undo}
                     </button>
                   )}
                 </div>
@@ -188,11 +185,11 @@ export function ChatPanel({ tripId, messages, className = "", sendRef }: Props) 
           }}
           rows={1}
           maxLength={2000}
-          placeholder="Ask for a change…"
-          aria-label="Message"
+          placeholder={c.placeholder}
+          aria-label={c.message}
           className="composer-input max-h-32 min-h-9 px-2 py-1.5 text-base"
         />
-        <button type="submit" disabled={busy || !input.trim()} className="btn btn-primary btn-icon" aria-label="Send">
+        <button type="submit" disabled={busy || !input.trim()} className="btn btn-primary btn-icon" aria-label={c.send}>
           {busy ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : <ArrowUp className="size-4" aria-hidden />}
         </button>
       </form>

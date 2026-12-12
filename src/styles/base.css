@@ -86,3 +86,31 @@
     }
   }
 }
+
+/*
+ * Japanese pages (<html lang="ja">). Unlayered on purpose, so these win over Tailwind utilities:
+ * the type scale's tracking is tuned for Latin text and spreads kana and kanji apart, and the
+ * tiny uppercase labels need a little more size to stay legible in kanji.
+ */
+:lang(ja) {
+  line-break: strict;
+}
+
+:lang(ja) *,
+:lang(ja) body {
+  letter-spacing: 0;
+}
+
+:lang(ja) :is(h1, h2, h3, h4, .page-title, .section-title) {
+  /* Break between phrases (文節), not in the middle of a word. Ignored where unsupported. */
+  word-break: auto-phrase;
+}
+
+:lang(ja) p:not([class*="text-"]) {
+  line-height: 1.7;
+}
+
+:lang(ja) .nav-label {
+  font-size: 0.75rem;
+  text-transform: none;
+}

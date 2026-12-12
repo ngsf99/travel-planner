@@ -4,13 +4,11 @@ import { ArrowRight } from "lucide-react";
 import { useEffect, useRef, useState, useTransition } from "react";
 
 import { LogoMark } from "@/components/layout/logo";
+import { useT } from "@/i18n/client";
 import { type IntakeResult, planFromPrompt } from "@/lib/trips/actions";
 import { IDEA_EVENT } from "@/lib/trips/ideas";
 
 type Turn = { role: "user" | "assistant"; content: string; quickReplies?: string[] };
-
-const GREETING =
-  "Where are you headed? Tell me the place, roughly when, who's coming and what you're into, and I'll plan the rest.";
 
 /**
  * Chat-style "plan my trip" box. Each message goes to Claude with the whole conversation.
@@ -19,6 +17,8 @@ const GREETING =
  * passes a server component saying what the profile gives the planner).
  */
 export function TripComposer({ profileNote }: { profileNote?: React.ReactNode }) {
+  const { t } = useT();
+  const words = t.newTrip;
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -55,7 +55,7 @@ export function TripComposer({ profileNote }: { profileNote?: React.ReactNode })
       try {
         result = await planFromPrompt(next.map(({ role, content }) => ({ role, content })));
       } catch {
-        result = { error: "Lost the connection. Please try again." };
+        result = { error: words.lostConnection };
       }
       if (!result) return; // the trip was created and we're navigating to it
       if ("error" in result) {
@@ -74,7 +74,7 @@ export function TripComposer({ profileNote }: { profileNote?: React.ReactNode })
   return (
     <div className="space-y-5" data-started={started || undefined}>
       <ol className="space-y-4 empty:hidden" aria-live="polite">
-        {started && <AssistantBubble>{GREETING}</AssistantBubble>}
+        {started && <AssistantBubble>{words.greeting}</AssistantBubble>}
         {turns.map((turn, i) =>
           turn.role === "user" ? (
             <li key={i} className="flex justify-end">
@@ -87,7 +87,7 @@ export function TripComposer({ profileNote }: { profileNote?: React.ReactNode })
         {pending && (
           <AssistantBubble>
             <span className="flex items-center gap-2 text-fg-muted">
-              <TypingDots /> Reading your trip…
+              <TypingDots /> {words.reading}
             </span>
           </AssistantBubble>
         )}
@@ -111,7 +111,7 @@ export function TripComposer({ profileNote }: { profileNote?: React.ReactNode })
         }}
       >
         <label htmlFor="trip-prompt" className="sr-only">
-          Describe your trip
+          {words.promptLabel}
         </label>
         <textarea
           id="trip-prompt"
@@ -127,15 +127,13 @@ export function TripComposer({ profileNote }: { profileNote?: React.ReactNode })
           rows={2}
           maxLength={2000}
           autoFocus
-          placeholder={
-            started ? "Reply…" : "Honeymoon in Lisbon for 5 days in early May. We love food, wine and sunset views…"
-          }
+          placeholder={started ? words.replyPlaceholder : words.placeholder}
           className="composer-input max-h-56 min-h-14 px-2 pt-1.5"
         />
         <div className="mt-2 flex items-center justify-between gap-3">
           <div className="min-w-0 pl-2">{profileNote}</div>
           <button type="submit" disabled={pending || !input.trim()} className="btn btn-primary">
-            {started ? "Send" : "Start planning"}
+            {started ? words.send : t.common.startPlanning}
             <ArrowRight className="size-4" aria-hidden />
           </button>
         </div>

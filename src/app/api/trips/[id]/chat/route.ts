@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { db } from "@/db";
 import { chatMessages } from "@/db/schema";
+import { getRequestT } from "@/i18n/server";
 import { describeAiFailure } from "@/lib/ai/client";
 import { proposeEdits } from "@/lib/ai/itinerary";
 import { editingBudget } from "@/lib/budget/prompt";
@@ -19,18 +20,19 @@ export const maxDuration = 180;
 const Body = z.object({ message: z.string().trim().min(1).max(2000) });
 
 export async function POST(request: Request, ctx: RouteContext<"/api/trips/[id]/chat">) {
+  const { t } = await getRequestT();
   const userId = await getUserId();
-  if (!userId) return Response.json({ error: "Sign in first." }, { status: 401 });
+  if (!userId) return Response.json({ error: t.errors.signIn }, { status: 401 });
 
   const { id } = await ctx.params;
   const trip = await getOwnedTrip(id, userId);
-  if (!trip) return Response.json({ error: "Trip not found." }, { status: 404 });
+  if (!trip) return Response.json({ error: t.errors.tripNotFound }, { status: 404 });
   if (trip.status !== "ready") {
-    return Response.json({ error: "Wait until the itinerary is ready." }, { status: 409 });
+    return Response.json({ error: t.errors.waitForPlan }, { status: 409 });
   }
 
   const parsed = Body.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return Response.json({ error: "Type a message first." }, { status: 400 });
+  if (!parsed.success) return Response.json({ error: t.errors.typeMessage }, { status: 400 });
   const userText = parsed.data.message;
 
   // History is read before the new message is saved, so it ends on the previous turn.
@@ -44,9 +46,9 @@ export async function POST(request: Request, ctx: RouteContext<"/api/trips/[id]/
     .values({ tripId: trip.id, role: "user", content: userText })
     .returning({ id: chatMessages.id });
 
-  return ndjsonResponse(async (send) => {
+  return ndjsonResponse(t.errors.generic, async (send) => {
     try {
-      send({ type: "status", message: "Claude is reading your itinerary…" });
+      send({ type: "status", message: t.trip.chat.reading });
       // The budget, estimate and limits, from the caches only, so the assistant can keep to them.
       const { budget, spending } = await tripBudget(trip, profile, snapshot);
       const result = await proposeEdits({
@@ -64,7 +66,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/trips/[id]/
         const applied = applyEditOperations(snapshot, result.operations, result.idByRef, randomUUID);
         if (applied.skipped.length) console.warn("[chat] skipped operations:", applied.skipped);
         if (applied.applied > 0) {
-          send({ type: "status", message: "Updating your itinerary…" });
+          send({ type: "status", message: t.trip.chat.applying });
           const center =
             trip.centerLat !== null && trip.centerLng !== null ? { lat: trip.centerLat, lng: trip.centerLng } : null;
           const enriched = await enrichSnapshot(applied.snapshot, center);
@@ -77,7 +79,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/trips/[id]/
       await db.insert(chatMessages).values({
         tripId: trip.id,
         role: "assistant",
-        content: result.reply.trim() || "Done.",
+        content: result.reply.trim() || t.trip.chat.done,
         versionId,
         changeCount,
       });
@@ -86,7 +88,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/trips/[id]/
       console.error("[chat]", error);
       // Drop the unanswered message so the conversation stays clean; the UI keeps the text for a retry.
       await db.delete(chatMessages).where(eq(chatMessages.id, userMessage.id));
-      send({ type: "error", message: describeAiFailure(error) });
+      send({ type: "error", message: describeAiFailure(error, t) });
     }
   });
 }

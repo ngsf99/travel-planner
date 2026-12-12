@@ -4,10 +4,13 @@ import { LoaderCircle } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 
+import { useLocalePath, useT } from "@/i18n/client";
 import { authClient } from "@/lib/auth/client";
 import { safeNext } from "@/lib/safe-next";
 
 export function GoogleSignIn() {
+  const { t } = useT();
+  const href = useLocalePath();
   const searchParams = useSearchParams();
   const next = safeNext(searchParams.get("next"));
   const failed = searchParams.has("error");
@@ -20,11 +23,11 @@ export function GoogleSignIn() {
     const { error } = await authClient.signIn.social({
       provider: "google",
       callbackURL: next,
-      errorCallbackURL: `/sign-in?error=1&next=${encodeURIComponent(next)}`,
+      errorCallbackURL: href(`/sign-in?error=1&next=${encodeURIComponent(next)}`),
     });
     // On success the browser is already navigating to Google.
     if (error) {
-      setError(error.message ?? "Couldn't start Google sign-in.");
+      setError(error.message ?? t.signIn.startFailed);
       setPending(false);
     }
   }
@@ -33,11 +36,11 @@ export function GoogleSignIn() {
     <div className="space-y-3">
       <button type="button" onClick={signIn} disabled={pending} className="btn btn-secondary btn-lg w-full">
         {pending ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : <GoogleMark />}
-        Continue with Google
+        {t.signIn.google}
       </button>
       {(error || failed) && (
         <p role="alert" className="text-sm text-danger">
-          {error ?? "Sign-in didn't complete. This planner only accepts approved Google accounts."}
+          {error ?? t.signIn.notCompleted}
         </p>
       )}
     </div>

@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 
 import { eq, sql } from "drizzle-orm";
 
+import type { Locale } from "@/i18n/config";
 import { db } from "@/db";
 import { trips } from "@/db/schema";
 import { adviseBookAhead } from "@/lib/ai/book-ahead";
@@ -17,6 +18,7 @@ const VERSION = 2;
 const COST_IDS = ["stay", "getting_there", "transfers"] as const;
 
 type TripForBookAhead = {
+  language: Locale;
   id: string;
   destination: string;
   startDate: string;
@@ -95,6 +97,7 @@ export async function fillBookAhead(input: {
       travelers: trip.travelers,
       budget: trip.budget,
       brief: trip.brief,
+      language: trip.language,
     },
     today: input.today,
     stops,

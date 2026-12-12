@@ -3,10 +3,15 @@
 import { ChevronDown, ExternalLink, LoaderCircle } from "lucide-react";
 import { useState, useTransition } from "react";
 
+import { useT } from "@/i18n/client";
+import type { Locale } from "@/i18n/config";
+import type { Dictionary } from "@/i18n/dictionaries";
+import { fmt } from "@/i18n/format";
+import { shortDate } from "@/lib/budget/payment-text";
 import { setBookAheadDismissed } from "@/lib/trips/actions";
 import type { BookAheadRow, PaymentItem, Person } from "@/lib/trips/types";
 
-import { BookingForm, shortDate } from "./booking-form";
+import { BookingForm } from "./booking-form";
 
 type Props = {
   tripId: string;
@@ -18,17 +23,20 @@ type Props = {
   context: { currency: string; travelers: number; nights: number; days: number; people: Person[] };
 };
 
-const NEED = {
-  must: { label: "Must book", tone: "badge-danger" },
-  recommended: { label: "Recommended", tone: "badge-warning" },
-} as const;
+const NEED_TONE = { must: "badge-danger", recommended: "badge-warning" } as const;
 
 /** "Book now: the usual window has passed", "Book by 12 Mar · opens 9 Mar 10:00 JST", "Booked ✓". */
-function when(row: BookAheadRow): { text: string; tone: string } {
-  if (row.status === "booked") return { text: "Booked ✓", tone: "text-success" };
-  const opens = row.opensOn ? ` · bookings open ${shortDate(row.opensOn)}${row.opensAt ? ` ${row.opensAt}` : ""}` : "";
-  if (row.status === "late") return { text: `Book now: the usual window (by ${shortDate(row.bookBy)}) has passed`, tone: "text-danger" };
-  return { text: `Book by ${shortDate(row.bookBy)}${opens}`, tone: row.status === "soon" ? "text-warning" : "text-fg-muted" };
+function when(row: BookAheadRow, t: Dictionary, locale: Locale): { text: string; tone: string } {
+  const b = t.trip.bookAhead;
+  if (row.status === "booked") return { text: b.booked, tone: "text-success" };
+  const opens = row.opensOn
+    ? fmt(b.opens, { date: `${shortDate(row.opensOn, locale)}${row.opensAt ? ` ${row.opensAt}` : ""}` })
+    : "";
+  if (row.status === "late") return { text: fmt(b.late, { date: shortDate(row.bookBy, locale) }), tone: "text-danger" };
+  return {
+    text: fmt(b.bookBy, { date: shortDate(row.bookBy, locale), opens }),
+    tone: row.status === "soon" ? "text-warning" : "text-fg-muted",
+  };
 }
 
 /** The book-ahead list split into what's still to do and what's settled. */
@@ -49,21 +57,23 @@ const TILE_ROWS = 3;
  * late, and the next few with their book-by dates.
  */
 export function BookAheadTile({ rows, status, open, controls, onToggle }: TileProps) {
+  const { t, locale } = useT();
+  const b = t.trip.bookAhead;
   const { todo, done } = split(rows);
   const late = todo.filter((r) => r.status === "late").length;
   const checking = status === "loading" && rows.length === 0;
 
   return (
-    <section id="book-ahead" className="card flex flex-col p-4" aria-label="Book ahead">
+    <section id="book-ahead" className="card flex flex-col p-4" aria-label={b.title}>
       <div className="flex items-center gap-2">
         <p className="stat-label flex min-w-0 flex-1 items-center gap-2">
           {checking && <LoaderCircle className="size-4 animate-spin" aria-hidden />}
-          Book ahead
+          {b.title}
         </p>
         {late > 0 ? (
-          <span className="badge badge-danger shrink-0">{late} late</span>
+          <span className="badge badge-danger shrink-0">{fmt(b.lateCount, { count: late })}</span>
         ) : (
-          todo.length > 0 && <span className="badge badge-warning shrink-0">{todo.length} to book</span>
+          todo.length > 0 && <span className="badge badge-warning shrink-0">{fmt(b.toBook, { count: todo.length })}</span>
         )}
       </div>
 
@@ -79,23 +89,22 @@ export function BookAheadTile({ rows, status, open, controls, onToggle }: TilePr
                   row.status === "late" ? "text-danger" : row.status === "soon" ? "text-warning" : "text-fg-muted"
                 }`}
               >
-                {row.status === "late" ? "Book now" : `by ${shortDate(row.bookBy)}`}
+                {row.status === "late" ? b.bookNow : fmt(b.by, { date: shortDate(row.bookBy, locale) })}
               </span>
             </li>
           ))}
         </ul>
       ) : (
         <p className="mt-2 text-sm text-fg-muted">
-          {checking
-            ? "Checking what needs booking…"
-            : rows.length
-              ? "Everything that needs booking is booked."
-              : "Nothing in this plan needs booking ahead."}
+          {checking ? b.checking : rows.length ? b.allBooked : b.nothing}
         </p>
       )}
       {todo.length > 0 && (todo.length > TILE_ROWS || done.length > 0) && (
         <p className="mt-1.5 text-xs text-fg-subtle">
-          {[todo.length > TILE_ROWS && `and ${todo.length - TILE_ROWS} more`, done.length > 0 && `${done.length} booked or skipped`]
+          {[
+            todo.length > TILE_ROWS && fmt(b.andMore, { count: todo.length - TILE_ROWS }),
+            done.length > 0 && fmt(b.settled, { count: done.length }),
+          ]
             .filter(Boolean)
             .join(" · ")}
         </p>
@@ -110,7 +119,7 @@ export function BookAheadTile({ rows, status, open, controls, onToggle }: TilePr
             aria-controls={controls}
             onClick={onToggle}
           >
-            {todo.length > 0 ? "How to book" : "See the list"}
+            {todo.length > 0 ? b.howToBook : b.seeList}
             <ChevronDown className={`size-4 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
           </button>
         </div>
@@ -125,6 +134,8 @@ export function BookAheadTile({ rows, status, open, controls, onToggle }: TilePr
  * it's for, how to book, and links to search for it.
  */
 export function BookAheadDetails({ tripId, rows, status, bookings, context }: Props) {
+  const { t } = useT();
+  const b = t.trip.bookAhead;
   const { todo, done } = split(rows);
 
   return (
@@ -136,10 +147,10 @@ export function BookAheadDetails({ tripId, rows, status, bookings, context }: Pr
           ))}
         </ul>
       )}
-      {todo.length === 0 && <p className="text-fg-muted">Everything that needs booking is booked.</p>}
+      {todo.length === 0 && <p className="text-fg-muted">{b.allBooked}</p>}
       {done.length > 0 && (
         <details className="mt-3" open={todo.length === 0}>
-          <summary className="link-muted cursor-pointer text-sm">Booked or skipped ({done.length})</summary>
+          <summary className="link-muted cursor-pointer text-sm">{fmt(b.doneList, { count: done.length })}</summary>
           <ul className="list-panels mt-2">
             {done.map((row) => (
               <Row key={row.key} tripId={tripId} row={row} booking={bookings[row.key]} context={context} />
@@ -148,8 +159,8 @@ export function BookAheadDetails({ tripId, rows, status, bookings, context }: Pr
         </details>
       )}
       <p className="hint mt-3">
-        Typical booking times from Claude, not live availability. Check the venue&apos;s own site for exact dates.
-        {status === "loading" && rows.length > 0 && " Updating for your latest changes…"}
+        {b.disclaimer}
+        {status === "loading" && rows.length > 0 && b.updating}
       </p>
     </div>
   );
@@ -166,11 +177,12 @@ function Row({
   booking: PaymentItem | undefined;
   context: Props["context"];
 }) {
+  const { t, locale } = useT();
+  const b = t.trip.bookAhead;
   const [bookingOpen, setBookingOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
-  const need = NEED[row.need];
-  const due = when(row);
+  const due = when(row, t, locale);
 
   function dismiss(dismissed: boolean) {
     setError(null);
@@ -184,16 +196,16 @@ function Row({
     <li className={`px-3.5 py-3 ${row.dismissed ? "opacity-70" : ""}`}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="font-medium">{row.title}</span>
-        <span className={`badge h-5 text-[0.6875rem] ${need.tone}`}>{need.label}</span>
+        <span className={`badge h-5 text-[0.6875rem] ${NEED_TONE[row.need]}`}>{row.need === "must" ? b.must : b.recommended}</span>
         <span className="text-xs text-fg-subtle">
-          {row.dayNumber ? `Day ${row.dayNumber} · ${shortDate(row.date)}` : "Before you go"}
+          {row.dayNumber ? fmt(b.dayDate, { day: row.dayNumber, date: shortDate(row.date, locale) }) : b.beforeYouGo}
         </span>
       </div>
       <p className={`mt-0.5 text-sm tabular-nums ${row.dismissed ? "text-fg-muted" : due.tone}`}>
-        {row.dismissed ? "Skipped: walk-in is fine" : due.text}
+        {row.dismissed ? b.skipped : due.text}
       </p>
       {(row.reason || row.how) && (
-        <p className="mt-0.5 text-xs text-fg-muted">{[row.reason, row.how && `How: ${row.how}`].filter(Boolean).join(" · ")}</p>
+        <p className="mt-0.5 text-xs text-fg-muted">{[row.reason, row.how && fmt(b.how, { how: row.how })].filter(Boolean).join(" · ")}</p>
       )}
 
       {row.links.length > 0 && (
@@ -206,7 +218,8 @@ function Row({
               rel="noreferrer"
               className="chip h-7 gap-1 px-2.5 text-xs"
             >
-              {link.label} <ExternalLink className="size-3" aria-hidden />
+              {link.label === "Search" ? b.search : link.label === "Google Maps" ? t.trip.timeline.googleMaps : link.label}{" "}
+              <ExternalLink className="size-3" aria-hidden />
             </a>
           ))}
         </div>
@@ -232,11 +245,11 @@ function Row({
       ) : (
         <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
           <button type="button" className="link" onClick={() => setBookingOpen(true)}>
-            {row.status === "booked" ? "Edit booking" : "Mark as booked"}
+            {row.status === "booked" ? b.editBooking : b.markBooked}
           </button>
           {row.status !== "booked" && (
             <button type="button" className="link-muted" disabled={saving} onClick={() => dismiss(!row.dismissed)}>
-              {row.dismissed ? "Put it back on the list" : "Walk-in is fine"}
+              {row.dismissed ? b.putBack : b.walkIn}
             </button>
           )}
         </div>

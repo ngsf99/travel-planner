@@ -18,7 +18,8 @@ import { EditResponse, ItineraryOutput } from "./schemas";
 import type { Turn } from "./gemini";
 import { streamStructured } from "./structured";
 
-type Progress = (message: string) => void;
+/** Called as each day starts streaming in: day N of the trip's count. */
+type Progress = (day: number, count: number) => void;
 
 /** Generates a full itinerary. Reports "Writing day N" as the JSON streams in. */
 export async function generateItinerary(
@@ -42,7 +43,7 @@ export async function generateItinerary(
       const started = text.split('"day_number"').length - 1;
       if (started > lastDay) {
         lastDay = started;
-        onProgress(`Writing day ${Math.min(started, dayCount)} of ${dayCount}…`);
+        onProgress(Math.min(started, dayCount), dayCount);
       }
     },
   });

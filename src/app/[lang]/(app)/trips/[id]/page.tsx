@@ -1,5 +1,5 @@
 import { ChevronRight } from "lucide-react";
-import Link from "next/link";
+import { Link } from "@/i18n/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
@@ -9,10 +9,12 @@ import { TripSummary } from "@/components/trip/trip-summary";
 import { TripWorkspace } from "@/components/trip/trip-workspace";
 import { requireUser } from "@/lib/auth/session";
 import { hasCalendarAccess } from "@/lib/calendar/google";
-import { countdown, formatDay, tripLength } from "@/lib/dates";
+import { fmt, plural } from "@/i18n/format";
+import { getT } from "@/i18n/server";
+import { countdown, countdownText, formatDay, monthShort, tripLength } from "@/lib/dates";
 import { getTripWorkspace } from "@/lib/trips/queries";
 
-export default function TripPage({ params }: PageProps<"/trips/[id]">) {
+export default function TripPage({ params }: PageProps<"/[lang]/trips/[id]">) {
   return (
     <div className="container-page">
       <Suspense fallback={<TripSkeleton />}>
@@ -22,10 +24,14 @@ export default function TripPage({ params }: PageProps<"/trips/[id]">) {
   );
 }
 
-async function Trip({ params }: { params: PageProps<"/trips/[id]">["params"] }) {
+async function Trip({ params }: { params: PageProps<"/[lang]/trips/[id]">["params"] }) {
   const { id } = await params;
   const user = await requireUser(`/trips/${id}`);
-  const [data, calendarConnected] = await Promise.all([getTripWorkspace(id, user.id), hasCalendarAccess(user.id)]);
+  const { t, locale } = await getT();
+  const [data, calendarConnected] = await Promise.all([
+    getTripWorkspace(id, user.id, { t, locale }),
+    hasCalendarAccess(user.id),
+  ]);
   if (!data) notFound();
 
   const { trip } = data;
@@ -33,14 +39,15 @@ async function Trip({ params }: { params: PageProps<"/trips/[id]">["params"] }) 
   const start = new Date(`${trip.startDate}T00:00:00Z`);
   const children = data.budget.childAges.length;
   const adults = Math.max(1, trip.travelers - children);
-  const when = countdown(trip.startDate, trip.endDate, new Date().toISOString().slice(0, 10));
+  const h = t.trip.header;
+  const when = countdownText(countdown(trip.startDate, trip.endDate, new Date().toISOString().slice(0, 10)), t, locale);
 
   // The header sits at the top of the plan column, so the map and assistant start level with it.
   const header = (
     <header className="@container">
-      <nav aria-label="Breadcrumb" className="mb-3 flex min-w-0 items-center gap-1 text-sm lg:hidden">
+      <nav aria-label={h.breadcrumb} className="mb-3 flex min-w-0 items-center gap-1 text-sm lg:hidden">
         <Link href="/trips" className="link-muted">
-          Trips
+          {h.trips}
         </Link>
         <ChevronRight className="size-3.5 shrink-0 text-fg-subtle" aria-hidden />
         <span className="truncate text-fg-subtle" aria-current="page">
@@ -51,7 +58,7 @@ async function Trip({ params }: { params: PageProps<"/trips/[id]">["params"] }) 
         {/* The start date as a calendar tile. The strip below says it in words, so it's decoration. */}
         <div className="card mt-1 hidden w-14 shrink-0 overflow-hidden text-center @md:block" aria-hidden>
           <p className="bg-fg text-[0.6875rem] leading-5 font-bold tracking-wider text-surface uppercase">
-            {start.toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" })}
+            {monthShort(trip.startDate, locale)}
           </p>
           <p className="pt-0.5 pb-1 text-xl font-bold tabular-nums">{start.getUTCDate()}</p>
         </div>
@@ -80,22 +87,27 @@ async function Trip({ params }: { params: PageProps<"/trips/[id]">["params"] }) 
       </div>
 
       <dl className="panel-muted mt-4 grid grid-cols-2 gap-x-5 gap-y-3 px-4 py-3 @md:flex">
-        <Fact label={`Dates · ${start.getUTCFullYear()}`} wide>
-          <span className="whitespace-nowrap">{formatDay(trip.startDate)}</span>
+        <Fact label={fmt(h.datesYear, { year: start.getUTCFullYear() })} wide>
+          <span className="whitespace-nowrap">{formatDay(trip.startDate, locale)}</span>
           {days > 1 && (
             <>
               {" → "}
-              <span className="whitespace-nowrap">{formatDay(trip.endDate)}</span>
+              <span className="whitespace-nowrap">{formatDay(trip.endDate, locale)}</span>
             </>
           )}
         </Fact>
-        <Fact label="Length">
-          {days} day{days === 1 ? "" : "s"}
-          {days > 1 && ` · ${days - 1} night${days === 2 ? "" : "s"}`}
+        <Fact label={h.length}>
+          {days > 1
+            ? fmt(h.lengthWithNights, { days: plural(locale, h.days, days), nights: plural(locale, h.nights, days - 1) })
+            : plural(locale, h.days, days)}
         </Fact>
-        <Fact label="Travelers">
-          {adults} adult{adults === 1 ? "" : "s"}
-          {children > 0 && `, ${children} child${children === 1 ? "" : "ren"}`}
+        <Fact label={h.travelers}>
+          {children > 0
+            ? fmt(t.trips.people, {
+                adults: plural(locale, t.trips.adults, adults),
+                children: plural(locale, t.trips.children, children),
+              })
+            : plural(locale, t.trips.adults, adults)}
         </Fact>
         <Fact label={when.label}>{when.value}</Fact>
       </dl>

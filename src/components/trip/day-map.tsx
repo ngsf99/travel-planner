@@ -5,6 +5,7 @@ import { MapPin } from "lucide-react";
 import { useEffect } from "react";
 
 import { useTheme } from "@/components/layout/theme-toggle";
+import { useT } from "@/i18n/client";
 import type { TravelMode } from "@/lib/trips/types";
 
 const MAPS_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_KEY;
@@ -32,6 +33,8 @@ type Props = {
 
 export function DayMap({ points, routes = [], center, focusId, onSelect, className = "" }: Props) {
   const theme = useTheme();
+  // Map labels in the page's language.
+  const { locale } = useT();
   if (!MAPS_KEY) {
     return (
       <div
@@ -51,7 +54,7 @@ export function DayMap({ points, routes = [], center, focusId, onSelect, classNa
 
   return (
     <div className={`card overflow-hidden rounded-xl ${className}`}>
-      <APIProvider apiKey={MAPS_KEY}>
+      <APIProvider apiKey={MAPS_KEY} language={locale}>
         <GoogleMap
           mapId={MAP_ID}
           key={theme}

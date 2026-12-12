@@ -3,6 +3,7 @@
 import { Moon, Sun } from "lucide-react";
 import { useEffect, useSyncExternalStore } from "react";
 
+import { useT } from "@/i18n/client";
 import { THEME_COLOR, THEME_KEY, type Theme } from "@/lib/theme";
 
 const listeners = new Set<() => void>();
@@ -47,10 +48,12 @@ export function useTheme(): Theme | null {
  * row with a label; `icon` is a round button for top bars.
  */
 export function ThemeToggle({ variant = "icon" }: { variant?: "icon" | "row" }) {
+  const { t } = useT();
   const theme = useTheme();
   const next: Theme = theme === "dark" ? "light" : "dark";
   const Icon = next === "dark" ? Moon : Sun;
-  const label = next === "dark" ? "Dark theme" : "Light theme";
+  const label = next === "dark" ? t.shell.darkTheme : t.shell.lightTheme;
+  const action = next === "dark" ? t.shell.switchToDark : t.shell.switchToLight;
 
   useEffect(() => {
     if (theme) paintChrome(theme);
@@ -71,9 +74,9 @@ export function ThemeToggle({ variant = "icon" }: { variant?: "icon" | "row" }) 
       <span className="rail-mini:sr-only">{label}</span>
     </button>
   ) : (
-    <button type="button" onClick={toggle} className="btn btn-ghost btn-icon" title={`Switch to ${label.toLowerCase()}`}>
+    <button type="button" onClick={toggle} className="btn btn-ghost btn-icon" title={action}>
       <Icon className="size-4" aria-hidden />
-      <span className="sr-only">Switch to {label.toLowerCase()}</span>
+      <span className="sr-only">{action}</span>
     </button>
   );
 }

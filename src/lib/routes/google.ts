@@ -1,5 +1,6 @@
 import "server-only";
 
+import { AppError } from "@/lib/errors";
 import type { TransitStep, TransitVehicle, TravelMode } from "@/lib/trips/types";
 
 // Routes API (Compute Routes). Walking, transit and driving without live traffic are all on the
@@ -28,7 +29,7 @@ const TRANSIT_FIELD_MASK = [
 const API_MODE: Record<TravelMode, string> = { walk: "WALK", transit: "TRANSIT", drive: "DRIVE" };
 
 /** A message that's safe to show the traveler. */
-export class RoutesError extends Error {}
+export class RoutesError extends AppError {}
 
 /** Null when Google has no route for this mode (common for transit, and in Japan always). */
 export type RouteResult = {
@@ -72,7 +73,7 @@ export async function computeRoute(
   departureTime?: string,
 ): Promise<RouteResult> {
   const key = process.env.GOOGLE_MAPS_SERVER_KEY;
-  if (!key) throw new RoutesError("Travel times need GOOGLE_MAPS_SERVER_KEY in .env.local.");
+  if (!key) throw new RoutesError("routesKey");
 
   const response = await fetch(ROUTES_URL, {
     method: "POST",
@@ -94,9 +95,7 @@ export async function computeRoute(
   });
 
   if (response.status === 403) {
-    throw new RoutesError(
-      "Google refused the travel-time request. Check that the Routes API is enabled and allowed on GOOGLE_MAPS_SERVER_KEY.",
-    );
+    throw new RoutesError("routesRefused");
   }
   if (response.status === 400) {
     // Google can't route between these two places in this mode; remember that instead of retrying.

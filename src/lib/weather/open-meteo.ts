@@ -1,6 +1,7 @@
 import "server-only";
 
 import { addDays, tripLength } from "@/lib/dates";
+import { AppError } from "@/lib/errors";
 import { distanceKm, type LatLng } from "@/lib/geo";
 
 // Typical temperatures from Open-Meteo's historical weather API (ERA5 reanalysis).
@@ -12,7 +13,7 @@ const MIN_WINDOW_DAYS = 7;
 const ARCHIVE_LAG_DAYS = 7;
 
 /** A message that's safe to show the traveler. */
-export class WeatherError extends Error {}
+export class WeatherError extends AppError {}
 
 export type TemperatureAverages = {
   windowStart: string;
@@ -93,7 +94,7 @@ export async function typicalTemperatures(
   }
 
   if (years < 3) {
-    throw new WeatherError("Couldn't get past temperatures for this place right now. Try again in a minute.");
+    throw new WeatherError("weatherUnavailable");
   }
   return { windowStart: window.start, windowEnd: window.end, avgHighC: mean(highs), avgLowC: mean(lows), years };
 }

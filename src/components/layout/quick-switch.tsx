@@ -4,22 +4,12 @@ import { CornerDownLeft, LayoutGrid, MapPin, Plus, Search, UserRound, type Lucid
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import { useLocalePath, useT } from "@/i18n/client";
+import { fmt } from "@/i18n/format";
 import { QUICK_SWITCH_EVENT } from "@/lib/rail";
 import type { TripLink } from "@/lib/trips/queries";
 
-type Item = { id: string; href: string; label: string; hint?: string; icon: LucideIcon; group: "Trips" | "Go to" };
-
-const PAGES: Item[] = [
-  { id: "new", href: "/trips/new", label: "New trip", icon: Plus, group: "Go to" },
-  { id: "all", href: "/trips", label: "All trips", icon: LayoutGrid, group: "Go to" },
-  { id: "profile", href: "/profile", label: "Profile", icon: UserRound, group: "Go to" },
-];
-
-const STATUS_HINT: Partial<Record<TripLink["status"], string>> = {
-  draft: "Draft",
-  generating: "Planning",
-  failed: "Failed",
-};
+type Item = { id: string; href: string; label: string; hint?: string; icon: LucideIcon; group: "trips" | "pages" };
 
 /** Lower case without accents, so "sao" finds "São Paulo". */
 function fold(text: string) {
@@ -36,6 +26,14 @@ function fold(text: string) {
  */
 export function QuickSwitch({ trips }: { trips: TripLink[] }) {
   const router = useRouter();
+  const { t } = useT();
+  const href = useLocalePath();
+  const status = t.shell.tripStatus as Partial<Record<TripLink["status"], string>>;
+  const pages: Item[] = [
+    { id: "new", href: "/trips/new", label: t.common.newTrip, icon: Plus, group: "pages" },
+    { id: "all", href: "/trips", label: t.common.allTrips, icon: LayoutGrid, group: "pages" },
+    { id: "profile", href: "/profile", label: t.common.profile, icon: UserRound, group: "pages" },
+  ];
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -67,17 +65,16 @@ export function QuickSwitch({ trips }: { trips: TripLink[] }) {
     ...trips.map((trip): Item => {
       const label = trip.title || trip.destination;
       const place = trip.title && trip.destination !== trip.title ? trip.destination : undefined;
-      const status = STATUS_HINT[trip.status];
       return {
         id: trip.id,
         href: `/trips/${trip.id}`,
         label,
-        hint: [place, status].filter(Boolean).join(" · ") || undefined,
+        hint: [place, status[trip.status]].filter(Boolean).join(" · ") || undefined,
         icon: MapPin,
-        group: "Trips",
+        group: "trips",
       };
     }),
-    ...PAGES,
+    ...pages,
   ].filter((item) => !needle || fold(`${item.label} ${item.hint ?? ""}`).includes(needle));
   const current = Math.min(active, items.length - 1);
 
@@ -90,7 +87,7 @@ export function QuickSwitch({ trips }: { trips: TripLink[] }) {
   const go = (item: Item | undefined) => {
     if (!item) return;
     dialog.current?.close();
-    router.push(item.href);
+    router.push(href(item.href));
   };
 
   const onKeyDown = (event: React.KeyboardEvent) => {
@@ -108,7 +105,7 @@ export function QuickSwitch({ trips }: { trips: TripLink[] }) {
   return (
     <dialog
       ref={dialog}
-      aria-label="Search trips"
+      aria-label={t.common.searchTrips}
       className="mx-auto mt-[12vh] mb-auto w-[min(34rem,calc(100vw-2rem))] max-w-none overflow-hidden rounded-2xl bg-surface p-0 text-fg shadow-lg backdrop:bg-(--scrim) print:hidden"
       onClick={(event) => {
         // The dialog element itself is the backdrop; its content sits in the div below.
@@ -118,7 +115,7 @@ export function QuickSwitch({ trips }: { trips: TripLink[] }) {
       <div className="flex max-h-[min(28rem,70vh)] flex-col">
         <label className="flex shrink-0 items-center gap-2.5 px-4 pt-3 pb-2">
           <Search className="size-4 shrink-0 text-fg-subtle" aria-hidden />
-          <span className="sr-only">Search trips</span>
+          <span className="sr-only">{t.common.searchTrips}</span>
           <input
             type="text"
             role="combobox"
@@ -128,7 +125,7 @@ export function QuickSwitch({ trips }: { trips: TripLink[] }) {
             aria-autocomplete="list"
             autoComplete="off"
             spellCheck={false}
-            placeholder="Search trips by name or place"
+            placeholder={t.quickSwitch.placeholder}
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
@@ -142,13 +139,15 @@ export function QuickSwitch({ trips }: { trips: TripLink[] }) {
           </kbd>
         </label>
 
-        <div id="quick-results" role="listbox" aria-label="Results" className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+        <div id="quick-results" role="listbox" aria-label={t.quickSwitch.results} className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
           {items.length === 0 && (
-            <p className="px-2 py-6 text-center text-sm text-fg-muted">No trip or page matches “{query.trim()}”.</p>
+            <p className="px-2 py-6 text-center text-sm text-fg-muted">{fmt(t.quickSwitch.noMatch, { query: query.trim() })}</p>
           )}
           {items.map((item, index) => (
             <div key={item.id}>
-              {item.group !== items[index - 1]?.group && <p className="nav-label mt-1">{item.group}</p>}
+              {item.group !== items[index - 1]?.group && (
+                <p className="nav-label mt-1">{item.group === "trips" ? t.quickSwitch.groupTrips : t.quickSwitch.groupPages}</p>
+              )}
               <button
                 type="button"
                 id={`quick-${item.id}`}

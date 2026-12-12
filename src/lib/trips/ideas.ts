@@ -1,8 +1,13 @@
 /**
  * Trip ideas on the new-trip page: a fixed list, the same for everyone, ranked per traveler
  * by their profile's interests, the season and the trips they already have. No AI calls.
- * Client-safe (pure).
+ * Client-safe (pure). The English text is here; other languages are in ideas-<locale>.ts,
+ * applied with localizeIdea().
  */
+
+import type { Locale } from "@/i18n/config";
+
+import { IDEAS_JA } from "./ideas-ja";
 
 export type IdeaLength = "weekend" | "week" | "long";
 export type IdeaTag = "food" | "culture" | "nature" | "beach" | "city" | "coffee" | "wine";
@@ -33,11 +38,25 @@ export type TripIdea = {
   prompt: string;
 };
 
-export const IDEA_LENGTHS: { value: IdeaLength; label: string }[] = [
-  { value: "weekend", label: "Weekend" },
-  { value: "week", label: "1 week" },
-  { value: "long", label: "2 weeks+" },
-];
+/** Length filters, in order. Labels: `t.newTrip.ideas.lengths`. */
+export const IDEA_LENGTHS: IdeaLength[] = ["weekend", "week", "long"];
+
+/** The parts of an idea that are written in a language. */
+export type IdeaText = Pick<TripIdea, "place" | "country" | "title" | "line" | "prompt">;
+
+/** Translations by language and idea id. English is TRIP_IDEAS itself. */
+const IDEA_TEXT: Partial<Record<Locale, Record<string, IdeaText>>> = { ja: IDEAS_JA };
+
+/** The idea in the page's language (English where a translation is missing). */
+export function localizeIdea(idea: TripIdea, locale: Locale): TripIdea {
+  const text = IDEA_TEXT[locale]?.[idea.id];
+  return text ? { ...idea, ...text } : idea;
+}
+
+/** The idea's place in every language, to match against the traveler's own trips. */
+function placeNames(idea: TripIdea): string[] {
+  return [idea.place, ...Object.values(IDEA_TEXT).flatMap((byId) => (byId?.[idea.id] ? [byId[idea.id].place] : []))];
+}
 
 export const TRIP_IDEAS: TripIdea[] = [
   {
@@ -333,14 +352,18 @@ const TAG_WORDS: Record<IdeaTag, string[]> = {
   wine: ["wine", "vineyard", "winery", "sake", "cocktail"],
 };
 
-export const TAG_LABELS: Record<IdeaTag, string> = {
-  food: "food",
-  culture: "history",
-  nature: "the outdoors",
-  beach: "beaches",
-  city: "neighbourhoods",
-  coffee: "coffee",
-  wine: "wine",
+/**
+ * The same in Japanese, matched anywhere in the text (Japanese has no spaces between words).
+ * Both lists are always checked, whatever language the profile was written in.
+ */
+const TAG_WORDS_JA: Record<IdeaTag, string[]> = {
+  food: ["グルメ", "食べ", "食事", "料理", "レストラン", "麺", "ラーメン", "寿司", "居酒屋", "屋台", "市場", "ディナー"],
+  culture: ["寺", "神社", "博物館", "美術", "歴史", "建築", "城", "宮殿", "遺跡", "アート", "町並み", "街並み"],
+  nature: ["ハイキング", "登山", "山", "湖", "自然", "景色", "絶景", "森", "国立公園", "滝", "アウトドア", "トレイル"],
+  beach: ["ビーチ", "海水浴", "海辺", "泳", "島", "シュノーケ", "ダイビング", "サーフ"],
+  city: ["街歩き", "散策", "都市", "ナイトライフ", "バー", "買い物", "ショッピング", "路地"],
+  coffee: ["コーヒー", "珈琲", "カフェ", "喫茶", "パン", "ベーカリー"],
+  wine: ["ワイン", "ワイナリー", "日本酒", "酒蔵", "カクテル", "ビール"],
 };
 
 const plain = (text: string) =>
@@ -362,7 +385,10 @@ export function profileTags(text: string): IdeaTag[] {
   return (Object.keys(TAG_WORDS) as IdeaTag[])
     .map((tag) => ({
       tag,
-      at: Math.min(...TAG_WORDS[tag].map((w) => wordAt(words, w)).filter((i) => i >= 0)),
+      at: Math.min(
+        ...TAG_WORDS[tag].map((w) => wordAt(words, w)).filter((i) => i >= 0),
+        ...TAG_WORDS_JA[tag].map((w) => text.indexOf(w)).filter((i) => i >= 0),
+      ),
     }))
     .filter(({ at }) => Number.isFinite(at))
     .sort((a, b) => a.at - b.at)
@@ -384,7 +410,7 @@ export function rankIdeas(
 ): TripIdea[] {
   const taken = destinations.map(plain);
   return ideas
-    .filter((idea) => !taken.some((d) => d.includes(plain(idea.place))))
+    .filter((idea) => !placeNames(idea).some((place) => taken.some((d) => d.includes(plain(place)))))
     .map((idea, i) => ({
       idea,
       i,

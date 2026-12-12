@@ -3,6 +3,7 @@
 import { LayoutGrid, List } from "lucide-react";
 import { useSyncExternalStore } from "react";
 
+import { useT } from "@/i18n/client";
 import { TRIPS_VIEW_KEY } from "@/lib/trips-view";
 
 type View = "cards" | "list";
@@ -32,13 +33,18 @@ function subscribe(listener: () => void) {
 }
 
 const OPTIONS = [
-  { view: "cards", label: "Cards", icon: LayoutGrid },
-  { view: "list", label: "List", icon: List },
+  { view: "cards", icon: LayoutGrid },
+  { view: "list", icon: List },
 ] as const;
 
 /** Cards or list for the trips page, remembered on this device. */
 export function TripsViewToggle() {
+  const { t } = useT();
   const current = useSyncExternalStore(subscribe, readView, () => "cards" as View);
+  const text = {
+    cards: { label: t.trips.viewCards, title: t.trips.viewCardsTitle },
+    list: { label: t.trips.viewList, title: t.trips.viewListTitle },
+  };
 
   const choose = (view: View) => {
     applyView(view);
@@ -51,19 +57,19 @@ export function TripsViewToggle() {
   };
 
   return (
-    <div role="radiogroup" aria-label="Show trips as" className="segmented">
-      {OPTIONS.map(({ view, label, icon: Icon }) => (
+    <div role="radiogroup" aria-label={t.trips.viewLabel} className="segmented">
+      {OPTIONS.map(({ view, icon: Icon }) => (
         <button
           key={view}
           type="button"
           role="radio"
           aria-checked={current === view}
-          title={`Show as ${label.toLowerCase()}`}
+          title={text[view].title}
           onClick={() => choose(view)}
           className="segmented-item flex-row items-center gap-1.5 rounded-full px-3 py-2"
         >
           <Icon className="size-4" aria-hidden />
-          <span className="max-sm:sr-only">{label}</span>
+          <span className="max-sm:sr-only">{text[view].label}</span>
         </button>
       ))}
     </div>

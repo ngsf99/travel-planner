@@ -1,6 +1,6 @@
 # Travel Planner
 
-A personal AI travel planner. Describe a trip and Claude drafts a day-by-day itinerary at real venues. Each stop is resolved to a Google place and pinned on a map, and you refine the plan in chat. Every chat change can be undone.
+A personal AI travel planner. Describe a trip and Claude drafts a day-by-day itinerary at real venues. Each stop is resolved to a Google place and pinned on a map, and you refine the plan in chat. Every chat change can be undone. The app is in English and Japanese.
 
 Next.js 16 (App Router, Cache Components) · React 19 · TypeScript · Tailwind CSS v4 · Neon Postgres + Drizzle · Better Auth (Google sign-in) · Anthropic SDK (`claude-haiku-5-5`, planning only) · Google Gen AI SDK (Gemini free tier, everything else) · Google Maps Platform.
 
@@ -30,7 +30,7 @@ Next.js 16 (App Router, Cache Components) · React 19 · TypeScript · Tailwind 
    ```bash
    npm run db:migrate
    ```
-   After later schema changes, run `npm run db:generate` first.
+   After later schema changes, run `npm run db:generate` first. After pulling new commits, run `npm run db:migrate` again to apply any new migrations.
 4. **Run it:** `npm run dev`, open http://localhost:3000, and sign in with Google. Then fill in **Profile** first: it shapes every plan.
 
 ## Commands
@@ -51,7 +51,17 @@ npm run auth:generate  # regenerate Better Auth tables after changing auth confi
 - **Generate** (`POST /api/trips/[id]/generate`): a streamed structured-output call returns typed JSON (days → activities, each with a Google Maps search query). Then `src/lib/places/enrich.ts` resolves each query with Places Text Search, and the result is saved. Progress streams to the browser as NDJSON.
 - **Chat edits** (`POST /api/trips/[id]/chat`): Claude sees the itinerary with short refs (`a1`, `a2`, …) and returns a reply plus **edit operations** (add, update, move, remove, update day, swap days). `src/lib/trips/apply-ops.ts` applies them without side effects. The pre-edit snapshot is saved to `trip_versions`, so **Undo** restores it.
 - **Share and calendar (no AI):** **Share** in the trip header makes a read-only link (`/share/<token>`, no sign-in) for the people you travel with, and downloads the trip as an `.ics` file: every stop at its local time, plus the book-ahead deadlines ("Book 麺処京都五行 by 12 Mar") as reminders. The shared page has its own calendar link, which companions can download or subscribe to. **Add to Google Calendar** puts the trip straight into your Google Calendar as its own calendar (the first time, Google asks for permission to manage calendars the app creates, nothing else); press it again after changing the plan to update it.
+- **Languages:** English (no URL prefix, `/trips`) and Japanese (`/ja/trips`). The language picker in the sidebar, the phone header and the profile page remembers your choice in a cookie; otherwise the browser's language decides. Each trip keeps the language it was planned in, and the AI writes that trip's plan, tips, cost notes, clothing advice and booking advice in it. Japan transit estimates carry Japanese line and station names. Google's own place names and addresses stay as Google returns them.
 - **Costs:** each Claude call logs a `[claude] … in=… out=…` line in the server console. Expect a few cents to roughly $0.25 per generation or edit.
+
+## Adding a language
+
+1. Add its code to `LOCALES`, `LOCALE_NAMES` and `INTL_LOCALE` in `src/i18n/config.ts`, then run `npm run typecheck`: it lists every table that needs an entry (dictionaries, money and prompt tables).
+2. Copy `src/i18n/dictionaries/en*.ts` to `<code>*.ts`, translate them and add the language to `index.ts`.
+3. Add `src/lib/trips/ideas-<code>.ts` for the trip ideas (without it they stay English), and the language's writing rules to `WRITING` in `src/lib/ai/prompts.ts`.
+4. Check the date formats in `src/lib/dates.ts`, and add a font and `:lang()` rules in `src/styles/base.css` if the script needs them.
+
+No migration is needed: `trips.language` is a text column.
 
 ## Planned next
 

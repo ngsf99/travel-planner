@@ -2,6 +2,8 @@
 
 import { useSyncExternalStore } from "react";
 
+import { useT } from "@/i18n/client";
+
 const noSubscribe = () => () => {};
 
 /**
@@ -9,15 +11,16 @@ const noSubscribe = () => () => {};
  * subscribe dialog, so the calendar follows changes to the plan. Hidden until the address is known.
  */
 export function CalendarSubscribe({ path }: { path: string }) {
+  const { t } = useT();
   const host = useSyncExternalStore(noSubscribe, () => window.location.host, () => "");
   if (!host) return null;
   return (
     <a
       href={`webcal://${host}${path}`}
       className="link text-sm"
-      title="Keeps your calendar in step when the plan changes. In Google Calendar: Other calendars › From URL, and paste the calendar link."
+      title={t.trip.shared.subscribeTitle}
     >
-      Subscribe instead
+      {t.trip.shared.subscribe}
     </a>
   );
 }

@@ -11,7 +11,7 @@ let client: GoogleGenAI | null = null;
 /** Lazily created so builds and pages that never call Gemini don't need the key. */
 function gemini(): GoogleGenAI {
   if (!process.env.GEMINI_API_KEY) {
-    throw new AiError("The Gemini API key is missing. Add GEMINI_API_KEY to .env.local.");
+    throw new AiError("aiNoGeminiKey");
   }
   // v1beta: the Flash alias and responseJsonSchema are served there.
   client ??= new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY, apiVersion: "v1beta" });
@@ -40,7 +40,7 @@ export async function geminiStructured<T extends z.ZodType>(request: GeminiReque
       console.warn(`[gemini] ${request.label} ${model} unavailable (${error.status}), trying ${GEMINI_MODELS[i + 1]}`);
     }
   }
-  throw new AiError("No Gemini model is set up.");
+  throw new AiError("aiNoModel");
 }
 
 async function callModel<T extends z.ZodType>(model: string, request: GeminiRequest<T>): Promise<z.infer<T>> {
@@ -79,21 +79,21 @@ async function callModel<T extends z.ZodType>(model: string, request: GeminiRequ
   );
 
   if (finish === "MAX_TOKENS") {
-    throw new AiError("The answer was cut off before it finished. Try a shorter trip or a smaller change.");
+    throw new AiError("aiCutOff");
   }
   if (finish && finish !== "STOP") {
-    throw new AiError("Gemini declined this request. Try rephrasing it.");
+    throw new AiError("aiDeclined", { model: "Gemini" });
   }
   let json: unknown;
   try {
     json = JSON.parse(text);
   } catch {
-    throw new AiError("The answer didn't match the expected format. Please try again.");
+    throw new AiError("aiFormat");
   }
   const parsed = request.schema.safeParse(json);
   if (!parsed.success) {
     console.warn(`[gemini] ${request.label} schema mismatch`, parsed.error.issues.slice(0, 5));
-    throw new AiError("The answer didn't match the expected format. Please try again.");
+    throw new AiError("aiFormat");
   }
   return parsed.data;
 }

@@ -1,31 +1,37 @@
 import { ArrowRight, MapPin, Plus } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Suspense } from "react";
 
 import { LogoMark } from "@/components/layout/logo";
 import { TripCards, TripList } from "@/components/trips/trip-views";
 import { TripsViewToggle } from "@/components/trips/trips-view-toggle";
+import { fmt, plural } from "@/i18n/format";
+import { Link } from "@/i18n/link";
+import { getT } from "@/i18n/server";
 import { requireUser } from "@/lib/auth/session";
 import { tripLength } from "@/lib/dates";
 import { listTripOverviews } from "@/lib/trips/queries";
 
-export const metadata: Metadata = { title: "Trips" };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getT();
+  return { title: t.trips.title };
+}
 
-export default function TripsPage() {
+export default async function TripsPage() {
+  const { t } = await getT();
   return (
     <div className="container-page">
       <header className="page-header items-end">
         <div className="min-w-0">
-          <h1 className="page-title">Your trips</h1>
-          <p className="page-subtitle">Plan, refine and keep every trip in one place.</p>
+          <h1 className="page-title">{t.trips.heading}</h1>
+          <p className="page-subtitle">{t.trips.lead}</p>
         </div>
         <div className="flex shrink-0 items-center gap-3">
           <TripsViewToggle />
           {/* Below lg the top bar already has this button. */}
           <Link href="/trips/new" className="btn btn-primary max-lg:hidden">
             <Plus className="size-4" strokeWidth={2.5} aria-hidden />
-            New trip
+            {t.common.newTrip}
           </Link>
         </div>
       </header>
@@ -35,12 +41,12 @@ export default function TripsPage() {
       <Link
         href="/trips/new"
         className="composer group mt-10 flex items-center gap-3 p-2.5 pl-3 shadow-sm"
-        aria-label="Plan a new trip"
+        aria-label={t.trips.composerLabel}
       >
         <LogoMark className="size-9 rounded-full" />
-        <span className="min-w-0 flex-1 truncate text-md text-fg-subtle">Where to next? Describe a trip…</span>
+        <span className="min-w-0 flex-1 truncate text-md text-fg-subtle">{t.trips.composerPlaceholder}</span>
         <span className="btn btn-primary group-hover:brightness-105">
-          <span className="hidden sm:inline">Start planning</span>
+          <span className="hidden sm:inline">{t.common.startPlanning}</span>
           <ArrowRight className="size-4" aria-hidden />
         </span>
       </Link>
@@ -50,7 +56,7 @@ export default function TripsPage() {
 
 async function Dashboard() {
   const user = await requireUser("/trips");
-  const trips = await listTripOverviews(user.id);
+  const [trips, { t, locale }] = await Promise.all([listTripOverviews(user.id), getT()]);
 
   if (trips.length === 0) {
     return (
@@ -58,12 +64,12 @@ async function Dashboard() {
         <span className="flex size-12 items-center justify-center rounded-2xl bg-accent-soft text-accent-soft-fg">
           <MapPin className="size-5" aria-hidden />
         </span>
-        <h2 className="mt-4 text-lg">No trips yet</h2>
+        <h2 className="mt-4 text-lg">{t.trips.emptyTitle}</h2>
         <p className="mt-1 max-w-sm text-fg-muted">
-          Tell me where you&apos;re going and you&apos;ll get a day-by-day plan you can refine in chat.
+          {t.trips.emptyBody}
         </p>
         <Link href="/trips/new" className="btn btn-primary mt-6">
-          Plan your first trip <ArrowRight className="size-4" aria-hidden />
+          {t.trips.emptyCta} <ArrowRight className="size-4" aria-hidden />
         </Link>
       </div>
     );
@@ -78,7 +84,7 @@ async function Dashboard() {
   return (
     <>
       <p className="-mt-2 mb-5 text-sm text-fg-muted tabular-nums">
-        {upcoming.length} upcoming · {daysPlanned} day{daysPlanned === 1 ? "" : "s"} planned
+        {fmt(t.trips.summaryUpcoming, { count: upcoming.length })} · {plural(locale, t.trips.summaryDays, daysPlanned)}
       </p>
       {/* Both layouts are rendered; <html data-trips-view> (lib/trips-view.ts) picks one in CSS. */}
       <div className="trips-list:hidden">

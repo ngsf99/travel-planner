@@ -21,6 +21,7 @@ import { bookAheadRows } from "@/lib/book-ahead/list";
 import { extrasKeys, extrasStale } from "@/lib/budget/extras";
 import { stopRequests, stopsKey } from "@/lib/budget/stops";
 import { ratesFrom } from "@/lib/budget/rates";
+import type { BudgetWords } from "@/lib/budget/labels";
 import { summarizeSpending, tripPeople } from "@/lib/budget/spending";
 import { mainCurrency, summarizeBudget } from "@/lib/budget/summary";
 import { hoursMissing } from "@/lib/hours/check";
@@ -300,6 +301,7 @@ export function toPromptTrip(row: TripRow): TripForPrompt {
     travelers: row.travelers,
     budget: row.budget,
     brief: row.brief,
+    language: row.language,
   };
 }
 
@@ -307,7 +309,13 @@ export function toPromptTrip(row: TripRow): TripForPrompt {
  * The trip's budget and spending as the page shows them (and the trip assistant reads them),
  * from the caches only: nothing here calls Claude or Google.
  */
-export async function tripBudget(trip: TripRow, profile: TravelerProfile, snapshot: ItinerarySnapshot) {
+export async function tripBudget(
+  trip: TripRow,
+  profile: TravelerProfile,
+  snapshot: ItinerarySnapshot,
+  /** The page's language for labels and default names; English (for prompts) when left out. */
+  words?: BudgetWords,
+) {
   const costs = await cachedCosts(trip.destination, costTexts(snapshot));
   const currency = mainCurrency(costs.parsed.values(), trip.extraCosts);
   const ready = trip.status === "ready";
@@ -316,7 +324,7 @@ export async function tripBudget(trip: TripRow, profile: TravelerProfile, snapsh
   const requests = costs.missing.length === 0 ? stopRequests(snapshot, costs.parsed, trip.childAges) : [];
   const stopsPending =
     ready && requests.length > 0 && trip.extraCosts?.stopEstimates?.key !== stopsKey(trip, requests);
-  const people = tripPeople(trip.travelers, trip.childAges, trip.travelerNames);
+  const people = tripPeople(trip.travelers, trip.childAges, trip.travelerNames, words);
   const [bookings, expenses, rates] = await Promise.all([
     loadBookings(trip.id),
     loadExpenses(trip.id),
@@ -340,6 +348,7 @@ export async function tripBudget(trip: TripRow, profile: TravelerProfile, snapsh
     bookings,
     // Server date, after the session and DB reads (fine under Cache Components).
     today: new Date().toISOString().slice(0, 10),
+    words,
   });
   const spending = summarizeSpending({
     budget,
@@ -352,7 +361,7 @@ export async function tripBudget(trip: TripRow, profile: TravelerProfile, snapsh
   return { budget, spending, people };
 }
 
-export async function getTripWorkspace(tripId: string, userId: string) {
+export async function getTripWorkspace(tripId: string, userId: string, words?: BudgetWords) {
   const trip = await getOwnedTrip(tripId, userId);
   if (!trip) return null;
   const [snapshot, messages, profile] = await Promise.all([loadSnapshot(trip), loadChat(trip.id), getProfile(userId)]);
@@ -360,7 +369,7 @@ export async function getTripWorkspace(tripId: string, userId: string) {
   const pairs = legPairs(snapshot, placesById);
   const [travel, { budget, spending, people }] = await Promise.all([
     cachedLegs(pairs),
-    tripBudget(trip, profile, snapshot),
+    tripBudget(trip, profile, snapshot, words),
   ]);
   return {
     trip: toTripMeta(trip),

@@ -3,6 +3,9 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { ApiError as GeminiError } from "@google/genai";
 
+import type { Dictionary } from "@/i18n/dictionaries";
+import { AppError, errorText } from "@/lib/errors";
+
 let client: Anthropic | null = null;
 
 /** Lazily created so builds and pages that never call Claude don't need the key. */
@@ -11,27 +14,20 @@ export function anthropic(): Anthropic {
   return client;
 }
 
-/** A failure worth showing to the user as-is. */
-export class AiError extends Error {}
+/** An AI failure worth showing to the user, by error key. */
+export class AiError extends AppError {}
 
-export function describeAiFailure(error: unknown): string {
-  if (error instanceof AiError) return error.message;
+/** What went wrong, in the page's language (`t`; English when left out). */
+export function describeAiFailure(error: unknown, t?: Dictionary): string {
+  if (error instanceof AppError) return errorText(error.code, t, error.vars);
   if (error instanceof GeminiError) {
-    if (error.status === 429) return "The free AI quota is used up for now. Try again in a minute, or tomorrow if it's the daily limit.";
-    if (error.status === 403 || /api key/i.test(error.message)) return "The Gemini API key is missing or invalid. Check GEMINI_API_KEY in .env.local.";
-    return `Gemini returned an error (${error.status}). Try again in a moment.`;
+    if (error.status === 429) return errorText("aiQuota", t);
+    if (error.status === 403 || /api key/i.test(error.message)) return errorText("aiGeminiKey", t);
+    return errorText("aiGeminiError", t, { status: error.status });
   }
-  if (error instanceof Anthropic.AuthenticationError) {
-    return "The Anthropic API key is missing or invalid. Check ANTHROPIC_API_KEY in .env.local.";
-  }
-  if (error instanceof Anthropic.RateLimitError) {
-    return "Claude is rate limited right now. Wait a minute and try again.";
-  }
-  if (error instanceof Anthropic.APIConnectionError) {
-    return "Couldn't reach the Anthropic API. Check your connection and try again.";
-  }
-  if (error instanceof Anthropic.APIError) {
-    return `Claude returned an error (${error.status ?? "unknown"}). Try again in a moment.`;
-  }
-  return "Something went wrong. Check the server log and try again.";
+  if (error instanceof Anthropic.AuthenticationError) return errorText("aiAnthropicKey", t);
+  if (error instanceof Anthropic.RateLimitError) return errorText("aiRateLimited", t);
+  if (error instanceof Anthropic.APIConnectionError) return errorText("aiConnection", t);
+  if (error instanceof Anthropic.APIError) return errorText("aiClaudeError", t, { status: error.status ?? "?" });
+  return errorText("generic", t);
 }

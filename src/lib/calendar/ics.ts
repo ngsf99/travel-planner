@@ -1,7 +1,10 @@
 // Pure: builds an iCalendar file (.ics, RFC 5545) from a trip's plan and its book-ahead list,
 // for Google Calendar, Apple Calendar and Outlook. No I/O.
 
-import { addDays, formatDay, normalizeTime } from "@/lib/dates";
+import type { Locale } from "@/i18n/config";
+import { DICTIONARIES, type Dictionary } from "@/i18n/dictionaries";
+import { fmt, plural } from "@/i18n/format";
+import { addDays, formatDay, formatDayMonth, normalizeTime } from "@/lib/dates";
 import type { BookAheadRow, ItinerarySnapshot, PlaceInfo, SnapshotActivity, TravelLeg } from "@/lib/trips/types";
 
 /** A whole day, or a wall-clock time in an IANA zone (null zone = "floating": the calendar's own zone). */
@@ -87,28 +90,36 @@ const fromMinutes = (minutes: number) =>
   `${String(Math.floor(minutes / 60) % 24).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
 /** "12 Mar" */
-function shortDate(iso: string): string {
-  return new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+/** Book-ahead links carry fixed English labels for the two generic ones. */
+function linkLabel(label: string, t: Dictionary): string {
+  if (label === "Search") return t.trip.bookAhead.search;
+  if (label === "Google Maps") return t.trip.timeline.googleMaps;
+  return label;
 }
 
-function formatMinutes(minutes: number): string {
-  if (minutes < 60) return `${minutes} min`;
+/** The language events are written in: the owner's page language, or the subscriber's. */
+export type CalendarWords = { t: Dictionary; locale: Locale };
+
+const ENGLISH: CalendarWords = { t: DICTIONARIES.en, locale: "en" };
+
+function formatMinutes(minutes: number, t: Dictionary): string {
+  const w = t.trip.timeline;
+  if (minutes < 60) return fmt(w.minutes, { m: minutes });
   const rest = minutes % 60;
-  return rest ? `${Math.floor(minutes / 60)} h ${rest} min` : `${minutes / 60} h`;
+  return rest ? fmt(w.hoursMinutes, { h: Math.floor(minutes / 60), m: rest }) : fmt(w.hours, { h: minutes / 60 });
 }
-
-const MODE_LABEL = { walk: "walk", transit: "transit", drive: "drive" } as const;
 
 /** "12 min walk", "≈ 25 min transit (1 transfer) · 15 min drive". */
-function travelText(leg: TravelLeg | undefined): string | null {
+function travelText(leg: TravelLeg | undefined, { t, locale }: CalendarWords): string | null {
   if (!leg?.options.length) return null;
+  const c = t.trip.calendar;
   return leg.options
     .map((option) => {
       const rides = option.transit?.steps.some((s) => s.kind === "ride");
       const transfers = rides && option.transit ? option.transit.transfers : null;
-      const changes =
-        transfers === null ? "" : transfers === 0 ? " (direct)" : ` (${transfers} transfer${transfers === 1 ? "" : "s"})`;
-      return `${option.transit?.estimated ? "≈ " : ""}${formatMinutes(option.minutes)} ${MODE_LABEL[option.mode]}${changes}`;
+      const changes = transfers === null ? "" : transfers === 0 ? c.direct : plural(locale, c.transfers, transfers);
+      const mode = t.trip.timeline.modes[option.mode];
+      return `${option.transit?.estimated ? "≈ " : ""}${formatMinutes(option.minutes, t)} ${mode}${changes}`;
     })
     .join(" · ");
 }
@@ -130,7 +141,10 @@ export function stopEvents(input: {
   travel: Record<string, TravelLeg>;
   /** The trip's time zone, for stops whose place has none. Null = floating times. */
   zone: string | null;
+  words?: CalendarWords;
 }): CalendarEvent[] {
+  const words = input.words ?? ENGLISH;
+  const c = words.t.trip.calendar;
   const events: CalendarEvent[] = [];
   for (const day of input.snapshot.days) {
     for (const activity of day.activities) {
@@ -151,14 +165,14 @@ export function stopEvents(input: {
         end = { date: addDays(day.date, 1) };
       }
 
-      const travel = travelText(input.travel[activity.id]);
+      const travel = travelText(input.travel[activity.id], words);
       const description = [
-        `Day ${day.dayNumber} · ${day.title}`,
+        fmt(c.dayTitle, { day: day.dayNumber, title: day.title }),
         activity.description,
-        activity.tips && `Tip: ${activity.tips}`,
-        activity.costEstimate && `Cost: ${activity.costEstimate}`,
-        travel && `Getting here: ${travel}`,
-        place?.googleMapsUri && `Google Maps: ${place.googleMapsUri}`,
+        activity.tips && fmt(c.tip, { text: activity.tips }),
+        activity.costEstimate && fmt(c.cost, { text: activity.costEstimate }),
+        travel && fmt(c.gettingHere, { text: travel }),
+        place?.googleMapsUri && fmt(c.googleMaps, { url: place.googleMapsUri }),
       ]
         .filter(Boolean)
         .join("\n");
@@ -178,8 +192,6 @@ export function stopEvents(input: {
   return events;
 }
 
-const NEED_LABEL = { must: "Must book", recommended: "Recommended" } as const;
-
 /**
  * Book-ahead deadlines as all-day reminders ("Book 麺処京都五行 by 12 Mar"), with a pop-up at 9:00
  * the day before. Late items land on today. Items released on a fixed schedule also get a
@@ -192,21 +204,33 @@ export function bookingReminderEvents(input: {
   today: string;
   /** The destination's time zone, for release times like "10:00". */
   zone: string | null;
+  words?: CalendarWords;
 }): CalendarEvent[] {
+  const { t, locale } = input.words ?? ENGLISH;
+  const c = t.trip.calendar;
+  const day = (iso: string) => formatDay(iso, locale);
+  const shortDate = (iso: string) => formatDayMonth(iso, locale);
   const events: CalendarEvent[] = [];
   for (const row of input.rows) {
     if (row.dismissed || row.status === "booked") continue;
     const name = row.localName.trim() || row.title;
     const late = row.status === "late";
     const date = late ? input.today : row.bookBy;
-    const opens = row.opensOn ? `Bookings open ${formatDay(row.opensOn)}${row.opensAt ? ` at ${row.opensAt}` : ""}` : null;
+    const opens = row.opensOn
+      ? row.opensAt
+        ? fmt(c.opensAt, { date: day(row.opensOn), time: row.opensAt })
+        : fmt(c.opens, { date: day(row.opensOn) })
+      : null;
+    const need = c[row.need];
     const description = [
       name !== row.title && row.title,
-      `${NEED_LABEL[row.need]} · for ${row.dayNumber ? `Day ${row.dayNumber}, ` : "the trip, from "}${formatDay(row.date)}`,
+      row.dayNumber
+        ? fmt(c.forDay, { need, day: row.dayNumber, date: day(row.date) })
+        : fmt(c.forTrip, { need, date: day(row.date) }),
       row.reason,
-      row.how && `How: ${row.how}`,
+      row.how && fmt(c.how, { text: row.how }),
       opens,
-      ...row.links.map((link) => `${link.label}: ${link.url}`),
+      ...row.links.map((link) => `${linkLabel(link.label, t)}: ${link.url}`),
     ]
       .filter(Boolean)
       .join("\n");
@@ -216,7 +240,7 @@ export function bookingReminderEvents(input: {
       uid: `book-${input.tripId}-${id}@travel-planner`,
       start: { date },
       end: { date: addDays(date, 1) },
-      summary: late ? `Book ${name} now (was due by ${shortDate(row.bookBy)})` : `Book ${name} by ${shortDate(row.bookBy)}`,
+      summary: fmt(late ? c.bookNow : c.bookBy, { name, date: shortDate(row.bookBy) }),
       description,
       free: true,
       alarmMinutes: 15 * 60,
@@ -231,7 +255,7 @@ export function bookingReminderEvents(input: {
         end: timed
           ? { date: row.opensOn, time: fromMinutes(Math.min(toMinutes(time) + 15, 24 * 60 - 1)), zone: input.zone }
           : { date: addDays(row.opensOn, 1) },
-        summary: `Bookings open: ${name}${!timed && row.opensAt ? ` (${row.opensAt})` : ""}`,
+        summary: !timed && row.opensAt ? fmt(c.opensTitleAt, { name, time: row.opensAt }) : fmt(c.opensTitle, { name }),
         description,
         free: true,
         alarmMinutes: timed ? 15 : 15 * 60,
