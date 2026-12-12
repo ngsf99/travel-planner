@@ -19,7 +19,7 @@ import { readTripRequest } from "@/lib/ai/intake";
 import type { TripRequestOutput } from "@/lib/ai/schemas";
 import { requireUser } from "@/lib/auth/session";
 import { isIsoDate, tripLength } from "@/lib/dates";
-import { type ErrorKey, errorText, issueText } from "@/lib/errors";
+import { AppError, type ErrorKey, errorText, issueText } from "@/lib/errors";
 import { hoursMissing } from "@/lib/hours/check";
 import { type LatLng, placeHours, placesConfigured, saveHours, searchPlace } from "@/lib/places/google";
 import { RoutesError } from "@/lib/routes/google";
@@ -33,6 +33,7 @@ import { mainArea, typicalTemperatures } from "@/lib/weather/open-meteo";
 import { deleteTripCalendar, GoogleCalendarError, syncTripCalendar } from "@/lib/calendar/google";
 import { bookingReminderEvents, stopEvents, todayIn } from "@/lib/calendar/ics";
 import { tripTimeZone } from "@/lib/calendar/trip";
+import { cachedVideos, fillMissingVideos, videoPlaceIds, videosConfigured } from "@/lib/videos/youtube";
 
 import { saveSnapshot } from "./persist";
 import {
@@ -375,6 +376,36 @@ export async function fillOpeningHours(tripId: string): Promise<{ error?: string
     );
   }
   return failed ? { error: await fail("openingHours") } : {};
+}
+
+const videoFillsInFlight = new Map<string, Promise<void>>();
+
+/**
+ * Finds up to 2 short YouTube videos for each stop that doesn't have them yet (one search per
+ * place, cached for every trip). No AI. The page calls this when videos are missing.
+ */
+export async function fillStopVideos(tripId: string): Promise<{ error?: string }> {
+  const user = await requireUser(`/trips/${tripId}`);
+  const trip = await getOwnedTrip(tripId, user.id);
+  if (!trip) return { error: await fail("tripNotFound") };
+  if (trip.status !== "ready" || !videosConfigured()) return {};
+
+  try {
+    let run = videoFillsInFlight.get(trip.id);
+    if (!run) {
+      run = (async () => {
+        const snapshot = await loadSnapshot(trip);
+        const { missing } = await cachedVideos(videoPlaceIds(snapshot), trip.language);
+        await fillMissingVideos(missing, await loadPlaces(snapshot), trip.destination, trip.language);
+      })().finally(() => videoFillsInFlight.delete(trip.id));
+      videoFillsInFlight.set(trip.id, run);
+    }
+    await run;
+    return {};
+  } catch (error) {
+    console.error("[youtube]", error);
+    return { error: await fail(error instanceof AppError ? error.code : "videos") };
+  }
 }
 
 const costFillsInFlight = new Map<string, Promise<void>>();

@@ -20,6 +20,10 @@ export const jaErrors: typeof enErrors = {
   routesRefused:
     "Google に移動時間のリクエストを拒否されました。Routes API が有効で、GOOGLE_MAPS_SERVER_KEY で許可されているか確認してください。",
   openingHours: "一部の立ち寄り先の営業時間を取得できませんでした。ページを再読み込みしてください。",
+  videos: "一部の立ち寄り先の動画を見つけられませんでした。ページを再読み込みしてください。",
+  videosQuota: "YouTubeの今日の無料検索枠を使い切りました。動画は明日追加されます。",
+  videosRefused:
+    "YouTubeが動画検索を拒否しました。YOUTUBE_API_KEYでYouTube Data API v3が有効になっているか確認してください。",
   readCosts: "プランの費用を読み取れませんでした：{reason}",
   tripCosts: "往復の交通・宿泊・日々の費用を見積もれませんでした：{reason}",
   missingPrices: "未設定の価格を見積もれませんでした：{reason}",

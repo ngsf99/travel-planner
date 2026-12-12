@@ -21,6 +21,10 @@ export const enErrors = {
   routesRefused:
     "Google refused the travel-time request. Check that the Routes API is enabled and allowed on GOOGLE_MAPS_SERVER_KEY.",
   openingHours: "Couldn't get opening hours for some stops. Try reloading the page.",
+  videos: "Couldn't find videos for some stops. Try reloading the page.",
+  videosQuota: "YouTube's free search limit for today is used up. More videos tomorrow.",
+  videosRefused:
+    "YouTube refused the video search. Check that the YouTube Data API v3 is enabled and allowed on YOUTUBE_API_KEY.",
   readCosts: "Couldn't read the costs in your plan: {reason}",
   tripCosts: "Couldn't estimate getting there, the stay and daily costs: {reason}",
   missingPrices: "Couldn't estimate the missing prices: {reason}",

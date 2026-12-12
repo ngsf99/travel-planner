@@ -188,6 +188,7 @@ export const jaTrip: Dictionary["trip"] = {
     offline: {
       travel: "移動時間を取得できませんでした。接続を確認して再読み込みしてください。",
       hours: "営業時間を取得できませんでした。接続を確認して再読み込みしてください。",
+      videos: "動画を見つけられませんでした。接続を確認して再読み込みしてください。",
       costs: "プランの費用を読み取れませんでした。接続を確認して再読み込みしてください。",
       bookAhead: "予約が必要なものを確認できませんでした。接続を確認して再読み込みしてください。",
       stops: "価格の見積もりができませんでした。接続を確認して再読み込みしてください。",
@@ -240,6 +241,9 @@ export const jaTrip: Dictionary["trip"] = {
     cashBadge: "現金",
     logSpending: "支出を記録",
     openingHours: "営業時間",
+    videos: "{place}の動画",
+    playVideo: "{channel}の「{title}」を再生",
+    closeVideo: "動画を閉じる",
     free: "無料",
     guessTitle: "Claudeの推定：プランに価格がありません",
     editPriceOf: "{title}の価格を編集",

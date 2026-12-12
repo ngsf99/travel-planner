@@ -125,6 +125,8 @@ async function Trip({ params }: { params: PageProps<"/[lang]/trips/[id]">["param
       travel={data.travel}
       travelMissing={data.travelMissing}
       hoursMissing={data.hoursMissing}
+      videos={data.videos}
+      videosMissing={data.videosMissing}
       noTransitData={data.noTransitData}
       budget={data.budget}
       homeCurrency={data.homeCurrency}
