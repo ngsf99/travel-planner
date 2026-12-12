@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 
 import { LogoMark } from "@/components/layout/logo";
 import { useT } from "@/i18n/client";
+import { askToNotify } from "@/lib/notify";
 import { type IntakeResult, planFromPrompt } from "@/lib/trips/actions";
 import { IDEA_EVENT } from "@/lib/trips/ideas";
 
@@ -49,6 +50,8 @@ export function TripComposer({ profileNote }: { profileNote?: React.ReactNode })
     setTurns(next);
     setInput("");
     setError(null);
+    // Planning takes a minute or two: ask now (a send counts as a click) so the app can say when it's done.
+    askToNotify();
 
     startTransition(async () => {
       let result: IntakeResult | undefined;

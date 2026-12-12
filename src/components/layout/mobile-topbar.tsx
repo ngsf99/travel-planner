@@ -10,6 +10,7 @@ import { signOut } from "@/lib/auth/actions";
 import { LanguageSwitcher } from "./language-switcher";
 import { Logo } from "./logo";
 import { ThemeToggle } from "./theme-toggle";
+import { UsageRailCard } from "./usage-meter";
 
 /**
  * Below lg: a sticky top bar with a menu that drops the rail's navigation down as a panel.
@@ -54,7 +55,10 @@ export function MobileTopbar({ nav }: { nav: React.ReactNode }) {
           }}
         >
           {nav}
-          <form action={signOut} className="mt-4">
+          <div className="mt-4">
+            <UsageRailCard />
+          </div>
+          <form action={signOut} className="mt-2">
             <button type="submit" className="nav-item w-full">
               <LogOut className="size-4" aria-hidden />
               {t.common.signOut}

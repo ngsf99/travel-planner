@@ -625,3 +625,11 @@
 
 /* While the trips page is set to its list layout (lib/trips-view.ts). */
 @custom-variant trips-list (&:where([data-trips-view="list"] *));
+
+/* Toasts (components/layout/toaster.tsx) rise in from just below. */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}

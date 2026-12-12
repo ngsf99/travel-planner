@@ -7,12 +7,15 @@ import { useEffect, useRef, useState } from "react";
 import { useT } from "@/i18n/client";
 import { fmt } from "@/i18n/format";
 import { readNdjson } from "@/lib/ndjson";
+import { markFinishing, watchTrip } from "@/lib/notify";
 import type { TripStatus } from "@/lib/trips/types";
 
 const STALE_AFTER_MS = 6 * 60 * 1000;
 
 type Props = {
   tripId: string;
+  /** The trip's name, for the "ready" notice. */
+  name: string;
   status: TripStatus;
   statusMessage: string | null;
   updatedAt: string;
@@ -22,7 +25,7 @@ type Props = {
  * Shown until a trip has an itinerary. Starts planning for a new (draft) trip, streams
  * progress, and polls when another tab or an earlier visit is already planning it.
  */
-export function GeneratePanel({ tripId, status, statusMessage, updatedAt }: Props) {
+export function GeneratePanel({ tripId, name, status, statusMessage, updatedAt }: Props) {
   const router = useRouter();
   const { t } = useT();
   const g = t.trip.generate;
@@ -34,6 +37,8 @@ export function GeneratePanel({ tripId, status, statusMessage, updatedAt }: Prop
   const kickedOff = useRef(false);
 
   async function run() {
+    // Lets the app say when it's done, even if the traveler leaves this page meanwhile.
+    watchTrip({ id: tripId, name });
     try {
       const response = await fetch(`/api/trips/${tripId}/generate`, { method: "POST" });
       if (response.status === 409) {
@@ -50,7 +55,10 @@ export function GeneratePanel({ tripId, status, statusMessage, updatedAt }: Prop
         else if (event.type === "error") setError(event.message);
         else if (event.type === "done") finished = true;
       });
-      if (finished) router.refresh();
+      if (finished) {
+        markFinishing(tripId);
+        router.refresh();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : g.somethingWrong);
     } finally {
@@ -78,9 +86,10 @@ export function GeneratePanel({ tripId, status, statusMessage, updatedAt }: Prop
   // Planning elsewhere: refresh until it's done.
   useEffect(() => {
     if (status !== "generating" || running) return;
+    watchTrip({ id: tripId, name });
     const timer = setInterval(() => router.refresh(), 4000);
     return () => clearInterval(timer);
-  }, [status, running, router]);
+  }, [status, running, router, tripId, name]);
 
   // Elapsed-time counter.
   useEffect(() => {

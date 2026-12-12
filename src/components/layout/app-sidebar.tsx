@@ -14,6 +14,8 @@ import { QuickSwitch } from "./quick-switch";
 import { RailToggle } from "./rail-toggle";
 import { SidebarNav } from "./sidebar-nav";
 import { ThemeToggle } from "./theme-toggle";
+import { TripWatcher } from "./trip-watcher";
+import { UsageRailCard } from "./usage-meter";
 
 /**
  * Desktop side rail: a slightly deeper tone than the page, no dividing line. Static shell;
@@ -32,6 +34,7 @@ export function AppSidebar() {
         <RailNav />
       </div>
       <div className="flex flex-col gap-2 p-2">
+        <UsageRailCard />
         <div className="flex flex-col gap-1">
           <LanguageSwitcher variant="row" />
           <ThemeToggle variant="row" />
@@ -60,6 +63,21 @@ export function QuickSwitcher() {
       <SwitcherWithTrips />
     </Suspense>
   );
+}
+
+/** Says when a trip finishes planning, on any signed-in page. Mounted once in the app layout. */
+export function TripWatching() {
+  return (
+    <Suspense fallback={null}>
+      <WatcherWithTrips />
+    </Suspense>
+  );
+}
+
+async function WatcherWithTrips() {
+  const session = await getSession();
+  if (!session) return null;
+  return <TripWatcher trips={await listTripLinks(session.user.id)} />;
 }
 
 async function SwitcherWithTrips() {

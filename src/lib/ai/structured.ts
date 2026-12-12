@@ -4,6 +4,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type { z } from "zod";
 
+import { recordUsage } from "@/lib/usage/track";
+
 import { AiError, anthropic } from "./client";
 import { geminiStructured, type Turn } from "./gemini";
 import { CLAUDE_MODEL, TASKS, type Task } from "./models";
@@ -62,6 +64,7 @@ async function claudeStructured<T extends z.ZodType>(request: StructuredRequest<
 
   const message = await stream.finalMessage();
   logUsage(request.label, message);
+  await recordUsage("ai.claude");
 
   if (message.stop_reason === "refusal") {
     throw new AiError("aiDeclined", { model: "Claude" });

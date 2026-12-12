@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { places } from "@/db/schema";
 import type { LatLng } from "@/lib/geo";
 import type { OpeningPeriod, PlaceInfo, WeekTime } from "@/lib/trips/types";
+import { recordUsage } from "@/lib/usage/track";
 
 /** Google allows caching place IDs indefinitely; refresh other details after this. */
 export const PLACE_TTL_DAYS = 30;
@@ -65,6 +66,7 @@ export async function searchPlace(query: string, bias?: LatLng | null): Promise<
   const key = serverKey();
   if (!key) return null;
 
+  await recordUsage("places.search");
   try {
     const response = await fetch(SEARCH_URL, {
       method: "POST",
@@ -141,6 +143,7 @@ export async function upsertPlaces(list: PlaceInfo[]): Promise<void> {
 export async function placeHours(id: string): Promise<{ lines: string[]; periods: OpeningPeriod[] } | null> {
   const key = serverKey();
   if (!key || !/^[A-Za-z0-9_-]+$/.test(id)) return null;
+  await recordUsage("places.details");
   try {
     const response = await fetch(`https://places.googleapis.com/v1/places/${id}`, {
       headers: { "X-Goog-Api-Key": key, "X-Goog-FieldMask": "regularOpeningHours" },
@@ -173,6 +176,7 @@ export async function saveHours(id: string, hours: { lines: string[]; periods: O
 export async function placeTimeZone(id: string): Promise<string | null> {
   const key = serverKey();
   if (!key || !/^[A-Za-z0-9_-]+$/.test(id)) return null;
+  await recordUsage("places.details");
   try {
     const response = await fetch(`https://places.googleapis.com/v1/places/${id}`, {
       headers: { "X-Goog-Api-Key": key, "X-Goog-FieldMask": "timeZone" },
@@ -198,6 +202,7 @@ const PHOTO_NAME = /^places\/[A-Za-z0-9_-]+\/photos\/[A-Za-z0-9_-]+$/;
 export async function photoUri(name: string, maxWidthPx: number): Promise<string | null> {
   const key = serverKey();
   if (!key || !PHOTO_NAME.test(name)) return null;
+  await recordUsage("places.photo");
   const url = new URL(`https://places.googleapis.com/v1/${name}/media`);
   url.searchParams.set("maxWidthPx", String(maxWidthPx));
   url.searchParams.set("skipHttpRedirect", "true");

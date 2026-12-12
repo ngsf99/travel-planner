@@ -1,5 +1,6 @@
-import { AppSidebar, QuickSwitcher, RailNav } from "@/components/layout/app-sidebar";
+import { AppSidebar, QuickSwitcher, RailNav, TripWatching } from "@/components/layout/app-sidebar";
 import { MobileTopbar } from "@/components/layout/mobile-topbar";
+import { Toaster } from "@/components/layout/toaster";
 
 // Console-style shell for signed-in pages: a side rail on desktop, a top bar below lg.
 export default function AppLayout({ children }: { children: React.ReactNode }) {
@@ -11,6 +12,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <main className="flex-1 py-6 lg:py-8">{children}</main>
       </div>
       <QuickSwitcher />
+      <TripWatching />
+      <Toaster />
     </div>
   );
 }
