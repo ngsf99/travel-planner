@@ -137,6 +137,14 @@ export type PlaceInfo = {
   timeZone: string | null;
 };
 
+/** A short YouTube video about a place, shown in its stop card. */
+export type PlaceVideo = {
+  /** YouTube video id. */
+  id: string;
+  title: string;
+  channel: string;
+};
+
 /** A time in the place's own week: day 0 is Sunday, as Google gives it. */
 export type WeekTime = { day: number; hour: number; minute: number };
 /** One opening of a place's regular week. No close means open around the clock. */

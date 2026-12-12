@@ -8,3 +8,4 @@ export * from "./places";
 export * from "./profile";
 export * from "./travel";
 export * from "./trips";
+export * from "./videos";

@@ -25,6 +25,7 @@ import type { BudgetWords } from "@/lib/budget/labels";
 import { summarizeSpending, tripPeople } from "@/lib/budget/spending";
 import { mainCurrency, summarizeBudget } from "@/lib/budget/summary";
 import { hoursMissing } from "@/lib/hours/check";
+import { cachedVideos, videoPlaceIds, videosConfigured } from "@/lib/videos/youtube";
 import { cachedLegs, legPairs, transitUnavailable } from "@/lib/routes/legs";
 
 import {
@@ -367,10 +368,13 @@ export async function getTripWorkspace(tripId: string, userId: string, words?: B
   const [snapshot, messages, profile] = await Promise.all([loadSnapshot(trip), loadChat(trip.id), getProfile(userId)]);
   const placesById = await loadPlaces(snapshot);
   const pairs = legPairs(snapshot, placesById);
-  const [travel, { budget, spending, people }] = await Promise.all([
+  const [travel, { budget, spending, people }, videos] = await Promise.all([
     cachedLegs(pairs),
     tripBudget(trip, profile, snapshot, words),
+    cachedVideos(videosConfigured() ? videoPlaceIds(snapshot) : [], trip.language),
   ]);
+  // Past trips keep the videos they have but don't search for more.
+  const tripOver = trip.endDate < new Date().toISOString().slice(0, 10);
   return {
     trip: toTripMeta(trip),
     statusMessage: trip.statusMessage,
@@ -381,6 +385,10 @@ export async function getTripWorkspace(tripId: string, userId: string, words?: B
     travelMissing: travel.missing,
     /** Places whose opening hours still need fetching (cached before hours were kept). */
     hoursMissing: hoursMissing(snapshot, placesById).length,
+    /** Short YouTube videos per place id, for the stop cards. */
+    videos: videos.videos,
+    /** Places still to search YouTube for (none once the trip is over). */
+    videosMissing: tripOver ? 0 : videos.missing.length,
     /** True for trips in Japan, where Google's API has no train or bus routes. */
     noTransitData: pairs.some(transitUnavailable),
     budget,

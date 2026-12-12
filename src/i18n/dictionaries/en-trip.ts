@@ -195,6 +195,7 @@ export const enTrip = {
     offline: {
       travel: "Couldn't get travel times. Check your connection and reload.",
       hours: "Couldn't get opening hours. Check your connection and reload.",
+      videos: "Couldn't find videos. Check your connection and reload.",
       costs: "Couldn't read the costs in your plan. Check your connection and reload.",
       bookAhead: "Couldn't check what needs booking. Check your connection and reload.",
       stops: "Couldn't estimate the missing prices. Check your connection and reload.",
@@ -247,6 +248,9 @@ export const enTrip = {
     cashBadge: "Cash",
     logSpending: "Log spending",
     openingHours: "Opening hours",
+    videos: "Videos about {place}",
+    playVideo: "Play {title} by {channel}",
+    closeVideo: "Close video",
     free: "Free",
     guessTitle: "Claude's guess: the plan gives no price",
     editPriceOf: "Edit the price of {title}",

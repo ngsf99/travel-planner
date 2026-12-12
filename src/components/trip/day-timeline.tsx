@@ -19,12 +19,14 @@ import {
   CalendarCheck,
   CircleCheck,
   Pencil,
+  Play,
   Ship,
   Star,
   TrainFront,
   TrainFrontTunnel,
   TramFront,
   Wallet,
+  X,
 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, useTransition } from "react";
 
@@ -43,6 +45,7 @@ import type {
   PaymentItem,
   Person,
   PlaceInfo,
+  PlaceVideo,
   SnapshotActivity,
   SnapshotDay,
   TransitStep,
@@ -64,6 +67,10 @@ type Props = {
   travel: Record<string, TravelLeg>;
   /** "loading" while travel times are being fetched, an error message, or null. */
   travelStatus: string | null;
+  /** Short YouTube videos per place id. */
+  videos: Record<string, PlaceVideo[]>;
+  /** "loading" while videos are being searched, an error message, or null. */
+  videosStatus: string | null;
   /** Japan: Google's API has no train or bus routes there (transit is Claude's estimate). */
   noTransitData: boolean;
   /** Stops planned while their place is closed, and the chat fix for each. */
@@ -100,6 +107,8 @@ export function DayTimeline({
   numbers,
   travel,
   travelStatus,
+  videos,
+  videosStatus,
   noTransitData,
   hours,
   stopGuesses,
@@ -131,6 +140,7 @@ export function DayTimeline({
             travelStatus && <p className="mt-1.5 text-xs text-warning">{travelStatus}</p>
           )}
           {hours.status && hours.status !== "loading" && <p className="mt-1.5 text-xs text-warning">{hours.status}</p>}
+          {videosStatus && videosStatus !== "loading" && <p className="mt-1.5 text-xs text-warning">{videosStatus}</p>}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
           <span className="badge bg-surface shadow-xs tabular-nums">
@@ -200,6 +210,7 @@ export function DayTimeline({
                   onLogSpending={() => onLogSpending(activity)}
                   activity={activity}
                   place={activity.placeId ? places[activity.placeId] : undefined}
+                  videos={activity.placeId ? videos[activity.placeId] : undefined}
                   number={numbers.get(activity.id)}
                   focused={focusId === activity.id}
                   onFocus={() => onFocus(activity.id)}
@@ -459,6 +470,7 @@ function ActivityRow({
   onLogSpending,
   activity,
   place,
+  videos,
   number,
   focused,
   onFocus,
@@ -475,6 +487,7 @@ function ActivityRow({
   onLogSpending: () => void;
   activity: SnapshotActivity;
   place?: PlaceInfo;
+  videos?: PlaceVideo[];
   number?: number;
   focused: boolean;
   onFocus: () => void;
@@ -580,6 +593,8 @@ function ActivityRow({
           </p>
         )}
 
+        {videos && videos.length > 0 && <StopVideos videos={videos} place={activity.title} />}
+
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-fg-muted">
             {bookingItem ? null : (
               <StopPrice key={activity.costEstimate ?? ""} tripId={tripId} activity={activity} guess={guess} />
@@ -642,6 +657,74 @@ function ActivityRow({
         />
       )}
     </li>
+  );
+}
+
+/**
+ * Up to two short YouTube videos about the stop. Only thumbnails load until one is played; then
+ * it plays in the card (youtube-nocookie, so nothing is stored until it plays).
+ */
+function StopVideos({ videos, place }: { videos: PlaceVideo[]; place: string }) {
+  const { t } = useT();
+  const tl = t.trip.timeline;
+  const [playing, setPlaying] = useState<PlaceVideo | null>(null);
+
+  if (playing) {
+    return (
+      <div className="mt-3 max-w-md" onClick={(e) => e.stopPropagation()}>
+        <iframe
+          src={`https://www.youtube-nocookie.com/embed/${playing.id}?autoplay=1&rel=0&playsinline=1`}
+          title={playing.title}
+          allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+          allowFullScreen
+          referrerPolicy="strict-origin-when-cross-origin"
+          className="aspect-video w-full rounded-lg bg-surface-muted"
+        />
+        <div className="mt-1.5 flex items-start justify-between gap-3 text-xs">
+          <p className="min-w-0">
+            <span className="font-semibold text-fg">{playing.title}</span>
+            <span className="text-fg-subtle"> · {playing.channel}</span>
+          </p>
+          <button type="button" onClick={() => setPlaying(null)} className="btn btn-soft btn-sm shrink-0">
+            <X className="size-3.5" aria-hidden /> {tl.closeVideo}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <ul className="mt-3 grid max-w-md grid-cols-2 gap-2" aria-label={fmt(tl.videos, { place })}>
+      {videos.map((video) => (
+        <li key={video.id} className="min-w-0">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setPlaying(video);
+            }}
+            aria-label={fmt(tl.playVideo, { title: video.title, channel: video.channel })}
+            className="group/video block w-full text-left"
+          >
+            <span className="relative block overflow-hidden rounded-lg bg-surface-muted">
+              <img
+                src={`https://i.ytimg.com/vi/${video.id}/mqdefault.jpg`}
+                alt=""
+                loading="lazy"
+                className="aspect-video w-full object-cover transition-transform duration-300 group-hover/video:scale-105"
+              />
+              <span className="absolute inset-0 flex items-center justify-center">
+                <span className="flex size-8 items-center justify-center rounded-full bg-black/55 text-white transition-transform group-hover/video:scale-110">
+                  <Play className="ml-0.5 size-4 fill-current" aria-hidden />
+                </span>
+              </span>
+            </span>
+            <span className="mt-1 line-clamp-2 text-xs font-semibold text-fg">{video.title}</span>
+            <span className="block truncate text-xs text-fg-subtle">{video.channel}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 

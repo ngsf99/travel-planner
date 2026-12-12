@@ -11,6 +11,7 @@ import {
   fillBookAheadAdvice,
   fillCostEstimates,
   fillOpeningHours,
+  fillStopVideos,
   fillStopGuesses,
   fillTravelTimes,
   fillTripExtras,
@@ -26,6 +27,7 @@ import type {
   ItinerarySnapshot,
   Person,
   PlaceInfo,
+  PlaceVideo,
   SpendingSummary,
   TravelLeg,
   TripMeta,
@@ -56,6 +58,10 @@ type Props = {
   travel: Record<string, TravelLeg>;
   travelMissing: number;
   hoursMissing: number;
+  /** Short YouTube videos per place id. */
+  videos: Record<string, PlaceVideo[]>;
+  /** Places still to search YouTube for. */
+  videosMissing: number;
   noTransitData: boolean;
   budget: BudgetSummary;
   homeCurrency: string;
@@ -88,6 +94,8 @@ export function TripWorkspace({
   travel,
   travelMissing,
   hoursMissing,
+  videos,
+  videosMissing,
   noTransitData,
   budget,
   homeCurrency,
@@ -109,6 +117,7 @@ export function TripWorkspace({
   const [focusId, setFocusId] = useState<string | null>(null);
   const travelStatus = useBackgroundFill(trip, travelMissing, fillTravelTimes, offline.travel);
   const hoursStatus = useBackgroundFill(trip, hoursMissing, fillOpeningHours, offline.hours);
+  const videosStatus = useBackgroundFill(trip, videosMissing, fillStopVideos, offline.videos);
   // Stops whose fix was sent to the chat, until the plan changes.
   const [hoursFixSent, setHoursFixSent] = useState<{ updatedAt: string; ids: string[] }>({ updatedAt: "", ids: [] });
   const budgetStatus = useBackgroundFill(trip, budget.pending, fillCostEstimates, offline.costs);
@@ -306,6 +315,8 @@ export function TripWorkspace({
           numbers={numbers}
           travel={travel}
           travelStatus={travelStatus}
+          videos={videos}
+          videosStatus={videosStatus}
           hours={{
             issues,
             status: hoursStatus,
